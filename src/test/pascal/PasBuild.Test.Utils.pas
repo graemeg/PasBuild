@@ -120,6 +120,9 @@ type
   TTestExecuteInDir = class(TTestCase)
   published
     procedure TestGetSelfExePathIsAbsoluteAndExists;
+    procedure TestResolveArgv0BareNameSearchesPath;
+    procedure TestResolveArgv0RelativePathExpandsAgainstCwd;
+    procedure TestResolveArgv0BareNameNotOnPathFallsBack;
     procedure TestRunsInGivenWorkingDirectory;
     procedure TestCapturesOutput;
     procedure TestReturnsExitCode;
@@ -872,6 +875,45 @@ begin
   AssertTrue('Path should be absolute',
     ExePath = ExpandFileName(ExePath));
   AssertTrue('Path should point to an existing file', FileExists(ExePath));
+end;
+
+{ argv[0] is a bare name when the binary is launched via PATH (macOS/BSD
+  ParamStr(0) does not resolve it); it must be found on PATH, not taken
+  as relative to the current directory }
+procedure TTestExecuteInDir.TestResolveArgv0BareNameSearchesPath;
+var
+  BinDir, ExeFile: string;
+  F: TextFile;
+begin
+  BinDir := IncludeTrailingPathDelimiter(GetTempDir) + 'pasbuild-argv0-test';
+  ForceDirectories(BinDir);
+  ExeFile := IncludeTrailingPathDelimiter(BinDir) + 'fake-pasbuild';
+  AssignFile(F, ExeFile);
+  Rewrite(F);
+  CloseFile(F);
+  try
+    AssertEquals('Bare name resolved via search path',
+      ExpandFileName(ExeFile),
+      TUtils.ResolveArgv0('fake-pasbuild',
+        '/nonexistent-dir' + PathSeparator + BinDir));
+  finally
+    DeleteFile(ExeFile);
+    RemoveDir(BinDir);
+  end;
+end;
+
+procedure TTestExecuteInDir.TestResolveArgv0RelativePathExpandsAgainstCwd;
+begin
+  AssertEquals('Path with a directory part expands against cwd',
+    ExpandFileName('./bin/pasbuild'),
+    TUtils.ResolveArgv0('./bin/pasbuild', ''));
+end;
+
+procedure TTestExecuteInDir.TestResolveArgv0BareNameNotOnPathFallsBack;
+begin
+  AssertEquals('Unresolvable bare name falls back to cwd expansion',
+    ExpandFileName('no-such-exe-xyz'),
+    TUtils.ResolveArgv0('no-such-exe-xyz', '/nonexistent-dir'));
 end;
 
 {$IFDEF UNIX}

@@ -78,6 +78,10 @@ type
     { Absolute path of the running pasbuild binary (safe against relative
       argv[0] and a later working-directory change). }
     class function GetSelfExePath: string;
+    { Absolute path for an argv[0] value: a bare name (no directory part,
+      as when launched via PATH) is looked up in ASearchPath; anything
+      else, or a name not found there, is expanded against the cwd. }
+    class function ResolveArgv0(const AArg0, ASearchPath: string): string;
 
     { Package identifier validation — names/versions feed filesystem paths,
       registry URLs and subprocess arguments }
@@ -532,9 +536,21 @@ begin
 end;
 {$ELSE}
 begin
-  Result := ExpandFileName(ParamStr(0));
+  { On macOS/BSD ParamStr(0) is the raw argv[0]: a bare name when the
+    binary was launched via PATH }
+  Result := ResolveArgv0(ParamStr(0), GetEnvironmentVariable('PATH'));
 end;
 {$ENDIF}
+
+class function TUtils.ResolveArgv0(const AArg0, ASearchPath: string): string;
+begin
+  Result := '';
+  if (ExtractFilePath(AArg0) = '') and (AArg0 <> '') then
+    Result := ExeSearch(AArg0, ASearchPath);
+  if Result = '' then
+    Result := AArg0;
+  Result := ExpandFileName(Result);
+end;
 
 class function TUtils.IsValidPackageName(const AName: string): Boolean;
 var
