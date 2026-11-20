@@ -262,7 +262,7 @@ The `install` goal compiles a project and copies its compiled artifacts to the l
 
 [source,shell]
 ----
-pasbuild install                     # Install project (single or all modules)
+pasbuild install                     # Install project (single or all library modules)
 pasbuild install -m framework        # Install specific module only
 pasbuild install -p release          # Install with profile
 pasbuild install -v                  # Verbose output
@@ -276,7 +276,7 @@ The `install` goal depends on successful compilation:
 process-resources → compile → install
 ----
 
-For multi-module projects, the reactor executes the full dependency chain for each module before installing.
+For multi-module projects, the reactor executes the full dependency chain for each library module before installing. Application modules are reported as `SKIPPED` in the reactor summary and are not compiled for the `install` goal.
 
 === Behavior: Single-Module Project
 
@@ -337,7 +337,7 @@ Installing an artifact with an existing name, version, and target triplet **over
 |Installs compiled units (`.ppu`, `.o`) - primary use case
 
 |`application`
-|Installs compiled units (`.ppu`, `.o`) - allows other applications to reuse units from an application project
+|Not installed. An application's units are program internals that no other project can depend on; units intended for reuse belong in a library module. A standalone `pasbuild install` logs a warning and exits with status 0, and the reactor skips application modules
 
 |`pom` (aggregator)
 |Not installable directly; triggers installation of child modules

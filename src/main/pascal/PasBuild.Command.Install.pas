@@ -56,6 +56,15 @@ var
 begin
   Result := 0;
 
+  { Only libraries are installed: an application's units are program
+    internals that no other project can depend on. }
+  if Config.BuildConfig.ProjectType = ptApplication then
+  begin
+    TUtils.LogWarning('Skipping install of application ' + Config.Name +
+                      ': only library projects are installed to the local repository.');
+    Exit;
+  end;
+
   TUtils.LogInfo('Installing to local repository...');
 
   if Config.BuildConfig.ProjectType = ptPom then
@@ -210,6 +219,9 @@ end;
 function TInstallCommand.GetDependencies: TBuildCommandList;
 begin
   Result := TBuildCommandList.Create(False);
+  { An application is not installed, so there is nothing to compile for it. }
+  if Config.BuildConfig.ProjectType = ptApplication then
+    Exit;
   try
     // install depends on: compile (which itself depends on process-resources)
     Result.Add(TCompileCommand.Create(Config, ProfileIds));

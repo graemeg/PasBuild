@@ -49,10 +49,29 @@ type
     procedure TestInstallWithoutSourcesFails;
   end;
 
+  { Only libraries are installed: an application's units are program
+    internals and nothing can depend on them. }
+  TTestInstallApplication = class(TTestCase)
+  private
+    FRoot: string;
+    FConfig: TProjectConfig;
+    FProfileIds: TStringList;
+    FRepo: TLocalRepository;
+    FTargetId: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestInstallApplicationSucceedsWithoutInstalling;
+    procedure TestInstallApplicationHasNoCompileDependency;
+    procedure TestReactorInstallSkipsApplicationModules;
+  end;
+
 implementation
 
 uses
-  PasBuild.Utils, PasBuild.Compiler.FPC, PasBuild.Command.Install;
+  PasBuild.Utils, PasBuild.Compiler.FPC, PasBuild.Command,
+  PasBuild.Command.Install, PasBuild.Command.Reactor;
 
 const
   ArtifactName = 'pasbuild-test-blaise-install';
@@ -187,7 +206,105 @@ begin
   AssertEquals('nothing to install', 1, RunInstall);
 end;
 
+{ TTestInstallApplication }
+
+const
+  AppArtifactName = 'pasbuild-test-app-install';
+
+procedure TTestInstallApplication.SetUp;
+begin
+  TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
+  FTargetId := TUtils.GetTargetQuadruplet;
+  FRepo := TLocalRepository.Create;
+  FRoot := IncludeTrailingPathDelimiter(GetTempDir(False)) + 'pasbuild-install-app-test';
+  ForceDirectories(FRoot + '/target/units');
+  FConfig := TProjectConfig.Create;
+  FConfig.Name := AppArtifactName;
+  FConfig.Version := ArtifactVersion;
+  FConfig.BuildConfig.ProjectType := ptApplication;
+  FConfig.BuildConfig.SourceDirectory := FRoot + '/src/main/pascal';
+  FConfig.BuildConfig.OutputDirectory := FRoot + '/target';
+  FProfileIds := TStringList.Create;
+end;
+
+procedure TTestInstallApplication.TearDown;
+begin
+  RemoveDir(FRoot + '/target/units');
+  RemoveDir(FRoot + '/target');
+  RemoveDir(FRoot);
+  FProfileIds.Free;
+  FConfig.Free;
+  FRepo.Free;
+end;
+
+procedure TTestInstallApplication.TestInstallApplicationSucceedsWithoutInstalling;
+var
+  Cmd: TInstallCommand;
+begin
+  Cmd := TInstallCommand.Create(FConfig, FProfileIds);
+  try
+    AssertEquals('install of an application is not an error', 0, Cmd.Execute);
+  finally
+    Cmd.Free;
+  end;
+  AssertFalse('nothing written to the repository',
+    DirectoryExists(TLocalRepository.GetDefaultRoot + DirectorySeparator + AppArtifactName));
+end;
+
+procedure TTestInstallApplication.TestInstallApplicationHasNoCompileDependency;
+var
+  Cmd: TInstallCommand;
+  Deps: TBuildCommandList;
+begin
+  Cmd := TInstallCommand.Create(FConfig, FProfileIds);
+  try
+    Deps := Cmd.GetDependencies;
+    try
+      AssertEquals('no compile step for a skipped install', 0, Deps.Count);
+    finally
+      Deps.Free;
+    end;
+  finally
+    Cmd.Free;
+  end;
+end;
+
+{ The module points at a directory with no sources: building it would fail,
+  so success proves the reactor never tried. }
+procedure TTestInstallApplication.TestReactorInstallSkipsApplicationModules;
+var
+  Registry: TModuleRegistry;
+  Module: TModuleInfo;
+  Reactor: TReactorCommand;
+  OriginalDir: string;
+begin
+  OriginalDir := GetCurrentDir;
+  Registry := TModuleRegistry.Create;
+  try
+    Module := TModuleInfo.Create;
+    Module.Name := AppArtifactName;
+    Module.Path := FRoot;
+    Module.Config := FConfig;
+    FConfig := nil;  { owned by the module now }
+    Registry.RegisterModule(Module);
+
+    Reactor := TReactorCommand.Create(Module.Config, FProfileIds, Registry, 'install');
+    try
+      AssertEquals('reactor install succeeds', 0, Reactor.Execute);
+      AssertEquals('no module built', 0, Reactor.ModulesBuilt);
+      AssertEquals('application module skipped', 1, Reactor.ModulesSkipped);
+      AssertEquals('no module failed', 0, Reactor.ModulesFailed);
+    finally
+      Reactor.Free;
+    end;
+  finally
+    Registry.Free;
+    ChDir(OriginalDir);
+  end;
+end;
+
 initialization
   RegisterTest(TTestInstallSourceArtifact);
+  RegisterTest(TTestInstallApplication);
 
 end.

@@ -34,6 +34,7 @@ type
     FGoalName: string;
     FModulesBuilt: Integer;
     FModulesFailed: Integer;
+    FModulesSkipped: Integer;
     FSelectedModule: string;  // Empty = all modules, otherwise build only this module + dependencies
     FResults: TList;          { Per-module build results for reactor summary }
     procedure DisplayDependencyGraph;
@@ -53,6 +54,7 @@ type
     property GoalName: string read FGoalName;
     property ModulesBuilt: Integer read FModulesBuilt;
     property ModulesFailed: Integer read FModulesFailed;
+    property ModulesSkipped: Integer read FModulesSkipped;
     property SelectedModule: string read FSelectedModule write FSelectedModule;
   end;
 
@@ -79,6 +81,7 @@ begin
   FSelectedModule := ASelectedModule;
   FModulesBuilt := 0;
   FModulesFailed := 0;
+  FModulesSkipped := 0;
   FResults := TList.Create;
 end;
 
@@ -171,6 +174,7 @@ begin
   Result := 0;
   FModulesBuilt := 0;
   FModulesFailed := 0;
+  FModulesSkipped := 0;
 
   { Get build order from registry }
   BuildOrder := FRegistry.GetBuildOrder;
@@ -232,6 +236,7 @@ begin
       if (Module.Config <> nil) and (Module.Config.BuildConfig.ProjectType = ptPom) then
       begin
         TUtils.LogInfo('Skipping aggregator module: ' + Module.Name);
+        Inc(FModulesSkipped);
         P := New(PModuleResult);
         P^.Name := Module.Name;
         P^.Status := msSkipped;
@@ -248,6 +253,22 @@ begin
         P := New(PModuleResult);
         P^.Name := Module.Name;
         P^.Status := msFailure;
+        P^.ElapsedSecs := 0;
+        FResults.Add(P);
+        Continue;
+      end;
+
+      { Only libraries are installed; an application has nothing another
+        project could depend on, so it is not even compiled for install. }
+      if (FGoalName = 'install') and
+         (Module.Config.BuildConfig.ProjectType = ptApplication) then
+      begin
+        TUtils.LogInfo('Skipping application module (only libraries are installed): ' +
+                       Module.Name);
+        Inc(FModulesSkipped);
+        P := New(PModuleResult);
+        P^.Name := Module.Name;
+        P^.Status := msSkipped;
         P^.ElapsedSecs := 0;
         FResults.Add(P);
         Continue;
