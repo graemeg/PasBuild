@@ -844,6 +844,49 @@ pasbuild compile
   (for example FreeType for fpGUI) happens when your application is linked, so add
   any library search paths (`-Fl...`) to your own project.
 
+[[macos-homebrew-libraries]]
+**macOS: C libraries installed via Homebrew:** FPC does not search the Homebrew
+library directory by default. When a package such as fpGUI needs a library installed
+with Homebrew (for example `brew install freetype`), linking your application fails with:
+
+[source,text]
+----
+ld: library 'freetype' not found
+----
+
+Homebrew installs libraries into `/opt/homebrew/lib` on Apple Silicon and into
+`/usr/local/lib` on Intel Macs. Add that directory to the linker search path in one of
+two ways:
+
+* **Per machine:** add the path to `~/.fpc.cfg` (create the file if it does not exist).
+  Every FPC build on the machine then picks it up, and no project changes are needed:
++
+[source,text]
+----
+-Fl/opt/homebrew/lib
+----
+
+* **Per project:** add a profile to `project.xml` and activate it when building on
+  macOS. The project remains portable, because the option is only applied when the
+  profile is selected:
++
+[source,xml]
+----
+<profiles>
+  <profile>
+    <id>macos</id>
+    <compilerOptions>
+      <option>-Fl/opt/homebrew/lib</option>
+    </compilerOptions>
+  </profile>
+</profiles>
+----
++
+[source,shell]
+----
+pasbuild compile -p macos
+----
+
 **Requirements:** HTTPS support uses OpenSSL. On Linux and BSD the system OpenSSL
 libraries are used; on macOS install OpenSSL 3 via Homebrew or MacPorts.
 
