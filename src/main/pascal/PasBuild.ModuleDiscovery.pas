@@ -151,6 +151,12 @@ begin
     { Profile inheritance: inherit parent profiles not already defined in child }
     InheritProfiles(AAggregatorConfig, ModuleConfig);
 
+    { Compiler inheritance: a module that declares no <compilers> can be
+      built by whatever its aggregator declares; one that declares its own
+      keeps them (they are not merged) }
+    if Length(ModuleConfig.Compilers) = 0 then
+      ModuleConfig.Compilers := AAggregatorConfig.Compilers;
+
     { Create module info }
     ModuleInfo := TModuleInfo.Create();
     ModuleInfo.Name := ModuleConfig.Name;

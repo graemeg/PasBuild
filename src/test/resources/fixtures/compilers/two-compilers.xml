@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>dual-lib</name>
+  <version>1.0.0</version>
+  <build>
+    <packaging>library</packaging>
+  </build>
+  <compilers>
+    <compiler>
+      <name>fpc</name>
+      <minimumVersion>3.2.2</minimumVersion>
+    </compiler>
+    <compiler>
+      <name>Blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+</project>

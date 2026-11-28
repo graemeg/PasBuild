@@ -359,6 +359,13 @@ A package using FPC-specific language extensions (e.g. generics syntax that Blai
 not support) would list only `fpc`. When the section is omitted, the package is assumed
 to be compatible with any compiler.
 
+`publish` writes this section from the project's own `<compilers>` declaration in
+`project.xml` (same shape: `<compiler>` with `<name>` and an optional
+`<minimumVersion>`), which a module inherits from its aggregator when it declares
+none.  A project that declares nothing is published for the compiler `publish` ran
+with, at that compiler's version, with a warning.  The same declaration makes
+`compile` refuse an unsupported or too-old compiler before compiling.
+
 ==== Field Specifications
 
 [cols="2,1,4"]

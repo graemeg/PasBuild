@@ -117,6 +117,14 @@ type
       zero when equal, positive when A > B. Missing components count as 0,
       non-numeric suffixes are ignored. }
     static function CompareVersions(const AVersionA, AVersionB: string): Int;
+    { Why the compiler ACompiler at version AVersion cannot build the
+      project AProject, given the compilers it declares (ARequirements):
+      '' when it can.  Nothing declared means any compiler; names compare
+      without regard to case; a pre-release (0.16.0-SNAPSHOT) meets its own
+      version's minimum, as CompareVersions ignores suffixes; and an
+      unknown AVersion ('') is not held against the compiler. }
+    static function CompilerSupportError(const ARequirements: TCompilerRequirementArray;
+      const ACompiler, AVersion, AProject: string): string;
 
     { Cross-process remote-resolve stack (comma-separated name:version
       entries carried in the PASBUILD_RESOLVE_STACK environment variable)
@@ -630,6 +638,39 @@ begin
       Exit(CompA - CompB);
   end;
   Result := 0;
+end;
+
+static function TUtils.CompilerSupportError(const ARequirements: TCompilerRequirementArray;
+  const ACompiler, AVersion, AProject: string): string;
+var
+  I: Int;
+  Listed: string;
+begin
+  Result := '';
+  if Length(ARequirements) = 0 then
+    Exit;
+  for I := 0 to High(ARequirements) do
+    if ARequirements[I].Name = LowerCase(ACompiler) then
+    begin
+      if (ARequirements[I].MinimumVersion <> '') and (AVersion <> '') and
+         (CompareVersions(AVersion, ARequirements[I].MinimumVersion) < 0) then
+        Result := Format('%s requires %s %s or later, but this is %s %s',
+          [AProject, ARequirements[I].Name, ARequirements[I].MinimumVersion,
+           LowerCase(ACompiler), AVersion]);
+      Exit;
+    end;
+  Listed := '';
+  for I := 0 to High(ARequirements) do
+  begin
+    if Listed <> '' then
+      Listed := Listed + ', ';
+    if ARequirements[I].MinimumVersion <> '' then
+      Listed := Listed + ARequirements[I].Name + ' ' + ARequirements[I].MinimumVersion + ' or later'
+    else
+      Listed := Listed + ARequirements[I].Name;
+  end;
+  Result := Format('%s cannot be built with %s: it declares %s (<compilers> in project.xml)',
+    [AProject, LowerCase(ACompiler), Listed]);
 end;
 
 static function TUtils.ResolveStackContains(const AStack, AEntry: string): Boolean;

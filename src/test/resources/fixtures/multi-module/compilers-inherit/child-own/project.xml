@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>child-own</name>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+
+  <compilers>
+    <compiler>
+      <name>fpc</name>
+      <minimumVersion>3.2.2</minimumVersion>
+    </compiler>
+  </compilers>
+</project>

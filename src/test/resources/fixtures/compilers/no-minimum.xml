@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>any-blaise-lib</name>
+  <version>1.0.0</version>
+  <build>
+    <packaging>library</packaging>
+  </build>
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+    </compiler>
+  </compilers>
+</project>

@@ -281,11 +281,26 @@ begin
       Lines.Add('  </origin>');
 
       Lines.Add('');
+      { The compilers the project declares; without a declaration, the one
+        publishing it, at its version, which is all that is known to work }
       Lines.Add('  <compilers>');
-      Lines.Add('    <compiler>');
-      Lines.Add('      <name>' + TUtils.DetectCompilerName() + '</name>');
-      Lines.Add('      <minimumVersion>' + TUtils.DetectCompilerVersion() + '</minimumVersion>');
-      Lines.Add('    </compiler>');
+      if Length(AConfig.Compilers) > 0 then
+        for I := 0 to High(AConfig.Compilers) do
+        begin
+          Lines.Add('    <compiler>');
+          Lines.Add('      <name>' + TUtils.XmlEscapeText(AConfig.Compilers[I].Name) + '</name>');
+          if AConfig.Compilers[I].MinimumVersion <> '' then
+            Lines.Add('      <minimumVersion>' +
+              TUtils.XmlEscapeText(AConfig.Compilers[I].MinimumVersion) + '</minimumVersion>');
+          Lines.Add('    </compiler>');
+        end
+      else
+      begin
+        Lines.Add('    <compiler>');
+        Lines.Add('      <name>' + TUtils.DetectCompilerName() + '</name>');
+        Lines.Add('      <minimumVersion>' + TUtils.DetectCompilerVersion() + '</minimumVersion>');
+        Lines.Add('    </compiler>');
+      end;
       Lines.Add('  </compilers>');
 
       Lines.Add('');
@@ -707,6 +722,11 @@ begin
     end;
 
     try
+      if Length(Config.Compilers) = 0 then
+        TUtils.LogWarning(Config.Name + ' declares no <compilers> in project.xml, ' +
+          'so the release is published for ' + TUtils.DetectCompilerName() + ' ' +
+          TUtils.DetectCompilerVersion() + ' or later only.  Declare the ' +
+          'compilers it supports (and their oldest versions) to publish them.');
       VersionManifest := GenerateVersionManifest(Config, EffectiveUrl, Sha256,
         ArchiveSize, FModuleRegistry);
     except

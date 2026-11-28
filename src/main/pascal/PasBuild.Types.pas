@@ -31,6 +31,16 @@ type
   TModuleInfo = class;
   TModuleRegistry = class;
 
+  { A compiler a project can be built with: its name (lower case, as
+    TCompilerBackend.Name gives it lower-cased: 'fpc', 'blaise') and the
+    oldest version that builds it ('' for any).  Declared in project.xml
+    (<compilers>) and published in a registry release manifest. }
+  TCompilerRequirement = record
+    Name: string;
+    MinimumVersion: string;
+  end;
+  TCompilerRequirementArray = array of TCompilerRequirement;
+
   { TConditionalPath - Represents a path with an optional condition }
   TConditionalPath = class
   private
@@ -192,6 +202,7 @@ type
     FDescription: string;
     FKeywords: TStringList;
     FRepositories: TRepositoryList;
+    FCompilers: TCompilerRequirementArray;
   public
     constructor Create;
 
@@ -214,6 +225,9 @@ type
     property Dependencies: TDependencyList read FDependencies;            // External dependencies
     property Keywords: TStringList read FKeywords;
     property Repositories: TRepositoryList read FRepositories;
+    { The compilers that can build the project (<compilers>); empty when
+      it does not say, which means any. }
+    property Compilers: TCompilerRequirementArray read FCompilers write FCompilers;
   end;
 
   { TModuleInfo - Module metadata for build ordering }

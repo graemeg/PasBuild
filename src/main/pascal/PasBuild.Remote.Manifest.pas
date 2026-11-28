@@ -14,18 +14,12 @@ interface
 
 uses
   Classes, SysUtils, Generics.Collections, Xml.Types, Xml.Reader,
-  PasBuild.Repository;
+  PasBuild.Repository, PasBuild.Types;
 
 type
   { Raised when a fetched manifest contains structurally invalid or
     potentially hostile data (bad package names, versions, etc.) }
   EManifestError = class(Exception);
-
-  TCompilerRequirement = record
-    Name: string;
-    MinimumVersion: string;
-  end;
-  TCompilerRequirementArray = array of TCompilerRequirement;
 
   TReleaseManifest = class
   private

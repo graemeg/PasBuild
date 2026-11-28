@@ -103,7 +103,7 @@ static function TProjectFlattener.FlattenProjectXml(const AXml: string;
   AConfig: TProjectConfig; ARegistry: TModuleRegistry): string;
 var
   Doc: TXMLDocument;
-  Root, Deps, Dep: TXMLElement;
+  Root, Deps, Dep, Compilers, Compiler: TXMLElement;
   Names, Versions: TStringList;
   After: TList<TXMLNode>;
   I, NameAt: Int;
@@ -128,6 +128,19 @@ begin
     Root.AddElement('version', AConfig.Version);
     for I := 0 to After.Count - 1 do
       Root.Add(After[I]);
+  end;
+
+  // Inherited compilers: what the aggregator declares for its modules
+  if (IndexOfElement(Root, 'compilers') < 0) and (Length(AConfig.Compilers) > 0) then
+  begin
+    Compilers := Root.AddElement('compilers');
+    for I := 0 to High(AConfig.Compilers) do
+    begin
+      Compiler := Compilers.AddElement('compiler');
+      Compiler.AddElement('name', AConfig.Compilers[I].Name);
+      if AConfig.Compilers[I].MinimumVersion <> '' then
+        Compiler.AddElement('minimumVersion', AConfig.Compilers[I].MinimumVersion);
+    end;
   end;
 
   // Module dependencies become package dependencies

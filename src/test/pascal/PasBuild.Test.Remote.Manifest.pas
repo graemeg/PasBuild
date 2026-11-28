@@ -14,7 +14,7 @@ interface
 
 uses
   Classes, SysUtils, blaise.testing,
-  PasBuild.Remote.Manifest;
+  PasBuild.Types, PasBuild.Remote.Manifest;
 
 type
   TTestParseReleaseManifest = class(TTestCase)

@@ -35,6 +35,7 @@ type
     static procedure ParseModules(AModulesNode: TXMLElement; AModuleList: TStringList;
       AInactiveModuleList: TStringList = nil);
     static procedure ParseDependencies(ADepsNode: TXMLElement; AConfig: TProjectConfig);
+    static procedure ParseCompilers(ACompilersNode: TXMLElement; AConfig: TProjectConfig);
     static procedure ParseProfile(AProfileNode: TXMLElement; AProfile: TProfile);
     static procedure ParseProfiles(AProfilesNode: TXMLElement; AConfig: TProjectConfig);
     static procedure ParseKeywords(AKeywordsNode: TXMLElement; AKeywords: TStringList);
@@ -236,6 +237,41 @@ begin
   end;
 end;
 
+{ <compilers><compiler><name>blaise</name><minimumVersion>0.16.0</minimumVersion>
+  </compiler>...</compilers>: the compilers that can build the project.  Names
+  are compared without regard to case, so they are kept lower-cased;
+  <minimumVersion> is optional. }
+static procedure TConfigLoader.ParseCompilers(ACompilersNode: TXMLElement; AConfig: TProjectConfig);
+var
+  Element: TXMLElement;
+  Reqs: TCompilerRequirementArray;
+  Req: TCompilerRequirement;
+  I, N: Int;
+begin
+  if ACompilersNode = nil then
+    Exit;
+  Reqs := nil;
+  N := 0;
+  for Element in ACompilersNode.Elements('compiler') do
+  begin
+    Req.Name := LowerCase(Trim(GetNodeText(Element, 'name')));
+    Req.MinimumVersion := Trim(GetNodeText(Element, 'minimumVersion'));
+    if Req.Name = '' then
+      raise EProjectConfigError.Create('<compilers>: a <compiler> is missing its <name>');
+    if (Req.MinimumVersion <> '') and not ValidateSemanticVersion(Req.MinimumVersion) then
+      raise EProjectConfigError.CreateFmt(
+        '<compilers>: compiler "%s" has an invalid <minimumVersion>: %s',
+        [Req.Name, Req.MinimumVersion]);
+    for I := 0 to N - 1 do
+      if Reqs[I].Name = Req.Name then
+        raise EProjectConfigError.CreateFmt('<compilers>: compiler "%s" is listed twice', [Req.Name]);
+    SetLength(Reqs, N + 1);
+    Reqs[N] := Req;
+    N := N + 1;
+  end;
+  AConfig.Compilers := Reqs;
+end;
+
 static procedure TConfigLoader.ParseDependencies(ADepsNode: TXMLElement; AConfig: TProjectConfig);
 var
   DepElement: TXMLElement;
@@ -408,6 +444,9 @@ begin
 
   // <dependencies> (external repository dependencies)
   ParseDependencies(RootNode.Find('dependencies'), Config);
+
+  // <compilers> (the compilers that can build the project; optional)
+  ParseCompilers(RootNode.Find('compilers'), Config);
 
   ValidatePackagingRules(Config);
   Result := Config;

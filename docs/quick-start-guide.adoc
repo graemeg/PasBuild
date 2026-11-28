@@ -958,6 +958,40 @@ pasbuild compile --force-fetch   # Download and rebuild remote dependencies even
 
 To share your own library through a registry, see <<publish>>.
 
+=== Supported Compilers
+
+A project that builds with only one compiler, or needs a minimum version of
+it, says so in `project.xml`:
+
+[source,xml]
+----
+<compilers>
+  <compiler>
+    <name>blaise</name>
+    <minimumVersion>0.16.0</minimumVersion>
+  </compiler>
+</compilers>
+----
+
+List each compiler that builds the project; `<minimumVersion>` is optional.
+Names are `fpc` and `blaise`, in any case.  Without `<compilers>`, any
+compiler is assumed.
+
+The declaration is used in three places:
+
+* `compile` (and so `test-compile` and `test`) stops before compiling, with
+  a message that says which compilers the project supports, when the active
+  compiler is not listed or is older than its minimum.  A pre-release of the
+  minimum (`0.16.0-SNAPSHOT`) counts as that version.
+* `publish` copies the list into the release manifest, so a consumer using
+  another compiler is told the package is not for it, rather than meeting
+  compile errors.  Without a declaration, `publish` records only the
+  compiler it ran with, at its own version, and warns.
+* In a multi-module project, a module without `<compilers>` inherits the
+  aggregator's, and the flattened `project.xml` in its published archive
+  carries them.  A module that declares its own keeps them; the lists are
+  not merged.
+
 === Platform-Specific Code with Conditional Paths
 
 For cross-platform projects with platform-specific directories, use conditional unit paths.
@@ -1705,6 +1739,8 @@ pasbuild publish --archive-url <url> [--registry <id>] [--sha256 <hex>] [--dry-r
   `<repoUrl>` and `<keywords>` are optional and are copied into the registry listing.
 * The library compiles with its default configuration (no profile), since consumers
   build it that way.
+* `<compilers>` lists the compilers it supports (see <<Supported Compilers>>);
+  without it the release is published for the compiler `publish` ran with only.
 
 **Workflow:**
 

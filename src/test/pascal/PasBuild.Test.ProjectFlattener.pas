@@ -36,6 +36,9 @@ type
     procedure TearDown; override;
   published
     procedure TestInjectsInheritedVersion;
+    { A module's inherited <compilers> travel with its archive, as its
+      inherited version does }
+    procedure TestInjectsInheritedCompilers;
     procedure TestKeepsExplicitVersion;
     procedure TestTranslatesLibraryModuleDependency;
     procedure TestPreservesExternalDependencies;
@@ -155,6 +158,29 @@ begin
     AssertEquals('Name preserved', 'gui-pkg', Loaded.Name);
     AssertEquals('Inherited version written', '2.1.0', Loaded.Version);
     AssertEquals('Author preserved', 'Someone', Loaded.Author);
+  finally
+    Loaded.Free();
+  end;
+end;
+
+procedure TTestProjectFlattener.TestInjectsInheritedCompilers;
+var
+  Module: TModuleInfo;
+  Loaded: TProjectConfig;
+  Reqs: TCompilerRequirementArray;
+begin
+  Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
+  SetLength(Reqs, 1);
+  Reqs[0].Name := 'blaise';
+  Reqs[0].MinimumVersion := '0.16.0';
+  Module.Config.Compilers := Reqs;
+
+  Loaded := LoadFlattened(TProjectFlattener.FlattenProjectXml(
+    MODULE_XML_NO_VERSION, Module.Config, FRegistry));
+  try
+    AssertEquals('Inherited compilers written', 1, Length(Loaded.Compilers));
+    AssertEquals('blaise', Loaded.Compilers[0].Name);
+    AssertEquals('0.16.0', Loaded.Compilers[0].MinimumVersion);
   finally
     Loaded.Free();
   end;

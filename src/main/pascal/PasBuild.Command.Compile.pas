@@ -268,8 +268,20 @@ var
   Profile: TProfile;
   StatusDir, LogFile: string;
   SourceFiles, IncludeFiles: TStringList;
+  Unsupported: string;
 begin
   Result := 0;
+
+  { A project that declares its compilers is not handed to another one:
+    the error says so, rather than leaving a wall of compile errors }
+  Unsupported := TUtils.CompilerSupportError(Config.Compilers,
+    TUtils.DetectCompilerName(), TUtils.DetectCompilerVersion(), Config.Name);
+  if Unsupported <> '' then
+  begin
+    TUtils.LogError(Unsupported);
+    Result := 1;
+    Exit;
+  end;
 
   TUtils.LogInfo('Compiling project...');
 
