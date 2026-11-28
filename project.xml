@@ -27,11 +27,8 @@
 
   <!-- Test Configuration -->
   <test>
+    <framework>blaise</framework>
     <testSource>TestRunner.pas</testSource>
-    <frameworkOptions>
-      <option>--all</option>
-      <option>--format=plain</option>
-    </frameworkOptions>
   </test>
 
   <!-- Build Profiles -->
