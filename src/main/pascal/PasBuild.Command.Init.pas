@@ -120,7 +120,6 @@ begin
   Result := '  <test>' + LineEnding;
   if IsBlaise() then
     Result := Result +
-            '    <framework>blaise</framework>' + LineEnding +
             '    <testSource>TestRunner.pas</testSource>' + LineEnding
   else
     Result := Result +

@@ -62,9 +62,13 @@ end;
 procedure TTestInitForCompiler.TestBlaiseProjectDeclaresBlaise;
 var
   Config: TProjectConfig;
+  Xml: string;
 begin
-  Config := LoadXml(NewInit('blaise', '0.16.0').GenerateProjectXML(
-    'demo', '1.0.0', 'Me', 'MIT', 'application'));
+  Xml := NewInit('blaise', '0.16.0').GenerateProjectXML(
+    'demo', '1.0.0', 'Me', 'MIT', 'application');
+  AssertEquals('no <framework>: PasBuild has not read it since a0985f7', -1,
+    Pos('<framework>', Xml));
+  Config := LoadXml(Xml);
   AssertEquals(1, Length(Config.Compilers));
   AssertEquals('blaise', Config.Compilers[0].Name);
   AssertEquals('0.16.0', Config.Compilers[0].MinimumVersion);
