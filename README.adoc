@@ -43,7 +43,8 @@ port to Blaise] records how it moved.)
 **Advanced Features:**
 
 * ✅ Build profiles (debug/release with custom compiler options)
-* ✅ Multiple test frameworks (FPCUnit, FPTest, Blaise) with auto-detection
+* ✅ Any test framework: the test runner is a program PasBuild builds and runs
+  (blaise.testing, FPCUnit, FPTest, ...), with its options from `project.xml`
 * ✅ Automatic dependency resolution between goals
 * ✅ Duplicate goal prevention
 * ✅ Fail-fast error handling
@@ -57,6 +58,8 @@ port to Blaise] records how it moved.)
 * ✅ Remote dependencies from a package registry: downloaded, SHA-256 verified,
   built with your compiler and installed automatically
 * ✅ FPC and Blaise compiler support, with artifacts stored per compiler target
+* ✅ `<compilers>` in `project.xml` declares which compilers a project builds
+  with, and chooses the compiler, so `--compiler` is rarely needed
 
 **Platform Support:**
 
@@ -92,7 +95,9 @@ myproject/
 
 **Minimal Configuration:**
 
-Just define your project metadata - everything else uses sensible defaults:
+Just define your project metadata - everything else uses sensible defaults.
+This is what `pasbuild init` writes for a Blaise application, whose tests use
+the `blaise.testing` framework:
 
 [source,xml]
 ----
@@ -103,26 +108,47 @@ Just define your project metadata - everything else uses sensible defaults:
   <author>Your Name</author>
   <license>BSD-3-Clause</license>
 
+  <compilers>
+    <compiler>
+      <name>blaise</name>                 <!-- or fpc -->
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <build>
     <mainSource>Main.pas</mainSource>
     <executableName>myproject</executableName>
   </build>
 
   <test>
-    <framework>auto</framework>           <!-- auto-detect FPCUnit or FPTest -->
     <testSource>TestRunner.pas</testSource>
-    <frameworkOptions>
-      <option>--all</option>              <!-- Run all tests -->
-    </frameworkOptions>
   </test>
 </project>
 ----
 
+For an FPC project, `pasbuild init` writes `<name>fpc</name>` and an FPCUnit
+test runner instead, passing it its options:
+
+[source,xml]
+----
+  <test>
+    <testSource>TestRunner.pas</testSource>
+    <frameworkOptions>
+      <option>--all --format=plain</option>   <!-- FPCUnit console runner -->
+    </frameworkOptions>
+  </test>
+----
+
 **What You Get for Free:**
 
-* Automatic unit path scanning (`-Fu` flags)
-* Automatic include path scanning (`-Fi` flags for .inc files)
-* Test framework auto-detection (FPCUnit/FPTest)
+* The compiler chosen from `<compilers>` (and `~/.pasbuild/settings.xml`)
+* Automatic unit path scanning: `-Fu` flags for FPC, `--unit-path` for Blaise
+* Automatic include path scanning for FPC (`-Fi` flags for .inc files)
+* Compiled units kept in `target/units`: `-FU` for FPC, `--unit-cache` for
+  Blaise (incremental builds)
+* `<defines>` passed as `-d` (FPC) or `--define` (Blaise)
+* Dependencies' sources on the Blaise unit path, since Blaise recompiles a
+  unit whenever its compiled form is out of date
 * Separate test compilation (Maven-style `target/test-units`)
 * Cross-platform executable naming (`.exe` on Windows)
 * Standard output directories (`target/`)
@@ -130,6 +156,9 @@ Just define your project metadata - everything else uses sensible defaults:
 * Profile-based builds without code changes
 
 **Only Override What You Need:**
+
+Profiles add defines and compiler options; `pasbuild compile -p release`
+applies one.  For an FPC project:
 
 [source,xml]
 ----
@@ -143,6 +172,26 @@ Just define your project metadata - everything else uses sensible defaults:
       <option>-O3</option>      <!-- Override optimization -->
       <option>-CX</option>      <!-- Smart linking -->
       <option>-XX</option>      <!-- Strip symbols -->
+    </compilerOptions>
+  </profile>
+</profiles>
+----
+
+For a Blaise project the options are Blaise's long options; PasBuild passes
+an option starting with `--` to Blaise and leaves out FPC's single-dash
+ones:
+
+[source,xml]
+----
+<profiles>
+  <profile>
+    <id>debug</id>
+    <defines>
+      <define>DEBUG</define>
+    </defines>
+    <compilerOptions>
+      <option>--debug</option>        <!-- Report memory leaks on exit -->
+      <option>--debug-opdf</option>   <!-- Debug information for the pdr debugger -->
     </compilerOptions>
   </profile>
 </profiles>
@@ -193,22 +242,33 @@ pasbuild package
 
 == Requirements
 
-*To build PasBuild:*
+*To install PasBuild:*
 
-* The https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later.
-  Until 0.16.0 is released, use a pre-release build of Blaise `master`.
-  For a Windows `pasbuild.exe`, cross-compile with `--target
-  windows-x86_64` (see link:BOOTSTRAP.txt[BOOTSTRAP.txt]).
+* Prebuilt binaries for Linux, FreeBSD, macOS and Windows (x86_64, and
+  Apple silicon on macOS) are on the
+  https://github.com/graemeg/pasbuild/releases[Releases] page.
+
+*To build PasBuild from source:*
+
+* The https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later
+  (see link:BOOTSTRAP.txt[BOOTSTRAP.txt]).  For a Windows `pasbuild.exe`,
+  cross-compile with `--target windows-x86_64`.
 
 *To build your projects:*
 
-* A Pascal compiler in your PATH: FPC 3.2.2 or later (the default), or
-  Blaise.  Choose it with `--compiler <path>` or the `PASBUILD_COMPILER`
-  environment variable.
+* FPC 3.2.2 or later, or Blaise 0.16.0 or later.
+* A project says which it builds with in `project.xml`'s `<compilers>`
+  section (`pasbuild init` writes one).  PasBuild then uses that compiler:
+  from the PATH, or from the path `~/.pasbuild/settings.xml` gives it.
+  `--compiler <path>` overrides the choice for one build, and a project
+  without `<compilers>` uses `PASBUILD_COMPILER`, else FPC.  See
+  link:docs/quick-start-guide.adoc#_supported_compilers[Supported Compilers].
 
 *For remote dependencies and `publish`:*
 
-* OpenSSL 3.  On macOS install it via Homebrew or MacPorts; on Windows
+* OpenSSL 3, which PasBuild loads only when it contacts a registry: every
+  other goal runs without it.  Most Linux distributions and FreeBSD include
+  it; on macOS install it via Homebrew or MacPorts; on Windows
   `libssl-3-x64.dll` and `libcrypto-3-x64.dll` must be on the DLL search
   path.
 

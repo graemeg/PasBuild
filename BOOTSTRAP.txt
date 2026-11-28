@@ -13,8 +13,8 @@ Prerequisites
 -------------
 
 - The Blaise compiler, 0.16.0 or later, with its RTL and standard library
-  sources configured (blaise.cfg).  Until 0.16.0 is released, use a
-  pre-release build of Blaise master: https://github.com/graemeg/blaise
+  sources configured (blaise.cfg).  The release archives at
+  https://github.com/graemeg/blaise/releases include both and a blaise.cfg.
 - Verify the installation (the first line names the version):
 
      blaise --help

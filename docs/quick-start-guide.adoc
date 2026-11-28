@@ -16,13 +16,15 @@ PasBuild needs one compiler to build it and one (the same, or another) to
 build your projects:
 
 * *Building PasBuild* from source needs the
-  https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later
-  (until 0.16.0 is released, a pre-release build of Blaise `master`).
-  PasBuild is written in Blaise.
-* *Building your projects* needs FPC 3.2.2 or later, or Blaise, in your
-  PATH.  FPC is the default; choose Blaise (or a compiler outside the
-  PATH) with `--compiler <path>` or the `PASBUILD_COMPILER` environment
-  variable.
+  https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later.
+  PasBuild is written in Blaise.  Prebuilt PasBuild binaries are on the
+  https://github.com/graemeg/pasbuild/releases[Releases] page.
+* *Building your projects* needs FPC 3.2.2 or later, or Blaise 0.16.0 or
+  later.  A project names the compiler it builds with in `project.xml`'s
+  `<compilers>` section (see <<_supported_compilers>>), and PasBuild uses
+  it, from the PATH or from `~/.pasbuild/settings.xml`.  `--compiler
+  <path>` overrides that for one build; a project without `<compilers>`
+  uses the `PASBUILD_COMPILER` environment variable, else FPC.
 
 === Free Pascal Compiler
 
