@@ -10,18 +10,14 @@
 
 unit PasBuild.Utils.Console;
 
-{$mode ObjFPC}{$H+}
+{ Coloured console output.  Colours are ANSI escape sequences, written only
+  when the stream is a terminal; on Windows, SysUtils.IsTerminal also turns
+  on the console's escape processing (Windows 10 and later). }
 
 interface
 
 uses
-  Classes, SysUtils,
-  {$IFDEF WINDOWS}
-  Windows;
-  {$ELSE}
-  TermIO;
-  {$ENDIF}
-
+  SysUtils;
 
 type
   TSimpleColor = (
@@ -44,108 +40,55 @@ type
     scBrightWhite = 97
   );
 
-procedure WriteColor(AColor: TSimpleColor; const AText: String; var AFile: Text);
+{ AText in AColor's escape sequence when AColoured, else AText unchanged. }
+function ColorText(AColor: TSimpleColor; const AText: string; AColoured: Boolean): string;
 
-function  StdOutIsConsole: Boolean;
+{ Write AText in AColor to standard output, or to standard error when
+  AToStdErr; coloured only when that stream is a terminal. }
+procedure WriteColor(AColor: TSimpleColor; const AText: string; AToStdErr: Boolean = False);
+
+function StdOutIsConsole(): Boolean;
+function StdErrIsConsole(): Boolean;
 
 implementation
 
-{$IFDEF WINDOWS}
+const
+  ESC = #27;
+  StdOutHandle = 1;
 
 var
-  GScreenAttributes: Word;
-  GStdOutIsConsole: Integer = MaxInt;
+  { -1 until asked; then 0 or 1 }
+  GStdOutIsConsole: Int = -1;
+  GStdErrIsConsole: Int = -1;
 
-function AnsiToWinColor(Color: Integer): WORD;
+function ColorText(AColor: TSimpleColor; const AText: string; AColoured: Boolean): string;
 begin
-  case Color of
-    30: Result := 0;                                 // Black
-    31: Result := FOREGROUND_RED;                    // Red
-    32: Result := FOREGROUND_GREEN;                  // Green
-    33: Result := FOREGROUND_RED or FOREGROUND_GREEN;// Yellow
-    34: Result := FOREGROUND_BLUE;                   // Blue
-    35: Result := FOREGROUND_RED or FOREGROUND_BLUE; // Magenta
-    36: Result := FOREGROUND_GREEN or FOREGROUND_BLUE; // Cyan
-    37: Result := FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_BLUE; // White
-
-    90: Result := FOREGROUND_INTENSITY;              // Bright Black (Gray)
-    91: Result := FOREGROUND_RED or FOREGROUND_INTENSITY;
-    92: Result := FOREGROUND_GREEN or FOREGROUND_INTENSITY;
-    93: Result := FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_INTENSITY;
-    94: Result := FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-    95: Result := FOREGROUND_RED or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-    96: Result := FOREGROUND_GREEN or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-    97: Result := FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_BLUE or FOREGROUND_INTENSITY;
-
-    else Result := FOREGROUND_RED or FOREGROUND_GREEN or FOREGROUND_BLUE; // Default (White)
-  end;
+  if AColoured then
+    Result := ESC + '[' + IntToStr(Ord(AColor)) + 'm' + AText + ESC + '[0m'
+  else
+    Result := AText;
 end;
 
-
-procedure WriteColor(AColor: TSimpleColor; const AText: String; var AFile: Text);
-var
-  lColor: Word;
+procedure WriteColor(AColor: TSimpleColor; const AText: string; AToStdErr: Boolean = False);
 begin
-  if not StdOutIsConsole then
-  begin
-    Write(AFile, AText);
-    Exit; // no fun stuff for redirected output
-  end;
-  lColor := AnsiToWinColor(Ord(AColor));
-  SetConsoleTextAttribute(StdOutputHandle, lColor);
-  Write(AFile, AText);
-  // restore default
-  SetConsoleTextAttribute(StdOutputHandle, GScreenAttributes);
+  if AToStdErr then
+    Write(StdErr, ColorText(AColor, AText, StdErrIsConsole()))
+  else
+    Write(ColorText(AColor, AText, StdOutIsConsole()));
 end;
 
-function StdOutIsConsole: Boolean;
-var
-  Mode: DWord;
-  lConsoleInfo: TCONSOLESCREENBUFFERINFO;
+function StdOutIsConsole(): Boolean;
 begin
-  if  GStdOutIsConsole = MaxInt then
-  begin
-    GStdOutIsConsole := Integer(GetConsoleMode(StdOutputHandle, Mode));
-    // also get the default colors
-    if GStdOutIsConsole <> 0 then
-    begin
-      GetConsoleScreenBufferInfo(StdOutputHandle, lConsoleInfo);
-      GScreenAttributes:=lConsoleInfo.wAttributes;
-    end;
-  end;
-
+  if GStdOutIsConsole < 0 then
+    if IsTerminal(StdOutHandle) then GStdOutIsConsole := 1 else GStdOutIsConsole := 0;
   Result := GStdOutIsConsole = 1;
 end;
 
-{$ELSE}
-
-var
-  GStdOutIsConsole: Integer = MaxInt;
-
-procedure WriteColor(AColor: TSimpleColor; const AText: String; var AFile: Text);
-var
-  Col: String;
-const
-  ESC = #27;
+function StdErrIsConsole(): Boolean;
 begin
-  Col := IntToStr(Ord(AColor));
-  if StdOutIsConsole then
-      Write(AFile, ESC+'['+Col+'m'+AText +ESC+'[0m')
-    else
-      Write(AFile, AText);
+  if GStdErrIsConsole < 0 then
+    if IsTerminal(StdErr) then GStdErrIsConsole := 1 else GStdErrIsConsole := 0;
+  Result := GStdErrIsConsole = 1;
 end;
-
-function StdOutIsConsole: Boolean;
-begin
-  if GStdOutIsConsole = MaxInt then
-  begin
-    GStdOutIsConsole := IsATTY(StdOut);
-  end;
-
-  Result := GStdOutIsConsole <> 0;
-end;
-
-{$ENDIF}
 
 end.
-

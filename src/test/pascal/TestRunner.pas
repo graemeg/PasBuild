@@ -17,13 +17,14 @@ program TestRunner;
 uses
   blaise.testing, blaise.testing.runner.text,
   PasBuild.Test.Types.MultiModule,
-  PasBuild.Test.Types.Remote;
+  PasBuild.Test.Types.Remote,
+  PasBuild.Test.Utils.Console,
+  PasBuild.Test.Crypto.SHA256;
 
 { Not yet ported:
   PasBuild.Test.Config.MultiModule
   PasBuild.Test.ModuleDiscovery
   PasBuild.Test.Utils
-  PasBuild.Test.Utils.Console
   PasBuild.Test.Repository
   PasBuild.Test.Config.Dependencies
   PasBuild.Test.Dependencies
@@ -37,7 +38,6 @@ uses
   PasBuild.Test.ProcessResources
   PasBuild.Test.Command.SourcePackage
   PasBuild.Test.FindProjectRoot
-  PasBuild.Test.Crypto.SHA256
   PasBuild.Test.Settings
   PasBuild.Test.Config.ProjectMetadata
   PasBuild.Test.Remote.Registry

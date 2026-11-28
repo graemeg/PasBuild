@@ -10,8 +10,6 @@
 
 unit PasBuild.Compiler.Backend;
 
-{$mode objfpc}{$H+}
-
 interface
 
 { Abstract compiler backend.
@@ -91,7 +89,7 @@ implementation
 
 constructor TCompilerBackend.Create(const AExecutable: string);
 begin
-  inherited Create;
+  inherited Create();
   FExecutable := AExecutable;
 end;
 

@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Crypto.SHA256;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  SysUtils, StrUtils, Streams, blaise.testing,
   PasBuild.Crypto.SHA256;
 
 type
@@ -69,38 +67,26 @@ procedure TTestSHA256.TestMillionAs;
 var
   S: string;
 begin
-  SetLength(S, 1000000);
-  FillChar(S[1], 1000000, Ord('a'));
+  S := DupeString('a', 1000000);
   AssertEquals('SHA-256 of 1 million "a" characters',
     'cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0',
     SHA256String(S));
 end;
 
 procedure TTestSHA256.TestStreamHashing;
-var
-  Stream: TStringStream;
 begin
-  Stream := TStringStream.Create('abc');
-  try
-    AssertEquals('SHA-256 of stream should match string hash',
-      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-      SHA256Stream(Stream));
-  finally
-    Stream.Free;
-  end;
+  AssertEquals('SHA-256 of stream should match string hash',
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    SHA256Stream(TMemoryInputStream.Create('abc')));
 end;
 
 procedure TTestSHA256.TestFileHashing;
 var
   TempFile: string;
-  F: TextFile;
   Hash: string;
 begin
-  TempFile := IncludeTrailingPathDelimiter(GetCurrentDir) + 'sha256-test-file.tmp';
-  AssignFile(F, TempFile);
-  Rewrite(F);
-  Write(F, 'abc');
-  CloseFile(F);
+  TempFile := IncludeTrailingPathDelimiter(GetCurrentDir()) + 'sha256-test-file.tmp';
+  WriteFile(TempFile, 'abc');
   try
     Hash := SHA256File(TempFile);
     AssertEquals('SHA-256 of file should match string hash',
@@ -113,15 +99,15 @@ end;
 
 procedure TTestSHA256.TestIncrementalUpdate;
 var
-  Ctx: TSHA256Context;
+  D: TSha256Digest;
 begin
-  SHA256Init(Ctx);
-  SHA256Update(Ctx, 'a');
-  SHA256Update(Ctx, 'b');
-  SHA256Update(Ctx, 'c');
+  D := TSha256Digest.Create();
+  D.Update('a');
+  D.Update('b');
+  D.Update('c');
   AssertEquals('Incremental SHA-256 should match single-call',
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
-    SHA256Final(Ctx));
+    D.FinishHex());
 end;
 
 initialization
