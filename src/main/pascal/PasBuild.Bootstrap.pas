@@ -10,12 +10,10 @@
 
 unit PasBuild.Bootstrap;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils,
+  Classes, SysUtils, StrUtils, IO.Files,
   PasBuild.Types,
   PasBuild.Utils;
 
@@ -23,14 +21,14 @@ type
   { Bootstrap program generator for library projects }
   TBootstrapGenerator = class
   public
-    class function GenerateBootstrapProgram(
+    static function GenerateBootstrapProgram(
       AConfig: TProjectConfig;
       const AOutputPath: string;
       AActiveDefines: TStringList
     ): Boolean;
-    class function ParseUnitName(const AFilePath: string): string;
+    static function ParseUnitName(const AFilePath: string): string;
   private
-    class function DiscoverUnits(
+    static function DiscoverUnits(
       const ABasePath: string;
       AUnitPaths: TConditionalPathList;
       AManualMode: Boolean;
@@ -42,150 +40,128 @@ implementation
 
 { TBootstrapGenerator }
 
-class function TBootstrapGenerator.ParseUnitName(const AFilePath: string): string;
+{ ALine after the first AMarker in it, trimmed; False (ALine unchanged)
+  when AMarker is not there. }
+function SkipPast(var ALine: string; const AMarker: string): Boolean;
 var
-  F: TextFile;
+  At: Int;
+begin
+  At := Pos(AMarker, ALine);
+  Result := At >= 0;
+  if Result then
+    ALine := Trim(Copy(ALine, At + Length(AMarker), Length(ALine) - At - Length(AMarker)));
+end;
+
+{ ALine without a trailing ';', trimmed. }
+function WithoutSemicolon(const ALine: string): string;
+begin
+  Result := ALine;
+  if EndsStr(';', Result) then
+    Result := Copy(Result, 0, Length(Result) - 1);
+  Result := Trim(Result);
+end;
+
+static function TBootstrapGenerator.ParseUnitName(const AFilePath: string): string;
+var
+  Lines: TStringList;
   Line, LineLower: string;
   InBraceComment: Boolean;
   InParenComment: Boolean;
   UnitKeyFound: Boolean;
-  CommentEndPos: Integer;
+  I: Int;
 begin
   Result := '';
 
   if not FileExists(AFilePath) then
     Exit;
 
+  Lines := TStringList.Create();
   try
-    AssignFile(F, AFilePath);
-    Reset(F);
-    try
-      InBraceComment := False;
-      InParenComment := False;
-      UnitKeyFound := False;
-
-      // Read first few lines looking for "unit <name>;"
-      while not EOF(F) and (Result = '') do
-      begin
-        ReadLn(F, Line);
-        Line := Trim(Line);
-
-        // Skip empty lines
-        if Line = '' then
-          Continue;
-
-        // Track multi-line comment state for { ... }
-        if InBraceComment then
-        begin
-          CommentEndPos := Pos('}', Line);
-          if CommentEndPos > 0 then
-          begin
-            Delete(Line, 1, CommentEndPos);  // Remove everything up to and including }
-            Line := Trim(Line);
-            InBraceComment := False;
-            if Line = '' then
-              Continue;
-          end
-          else
-            Continue;  // Still inside comment block
-        end;
-
-        // Track multi-line comment state for (* ... *)
-        if InParenComment then
-        begin
-          CommentEndPos := Pos('*)', Line);
-          if CommentEndPos > 0 then
-          begin
-            Delete(Line, 1, CommentEndPos + 1);  // Remove everything up to and including *)
-            Line := Trim(Line);
-            InParenComment := False;
-            if Line = '' then
-              Continue;
-          end
-          else
-            Continue;  // Still inside comment block
-        end;
-
-        // Check if line starts a multi-line comment
-        if AnsiStartsStr('{', Line) then
-        begin
-          CommentEndPos := Pos('}', Line);
-          if CommentEndPos > 0 then
-          begin
-            // Single-line comment, remove it
-            Delete(Line, 1, CommentEndPos);
-            Line := Trim(Line);
-            if Line = '' then
-              Continue;
-          end
-          else
-          begin
-            InBraceComment := True;
-            Continue;
-          end;
-        end;
-
-        if AnsiStartsStr('(*', Line) then
-        begin
-          CommentEndPos := Pos('*)', Line);
-          if CommentEndPos > 0 then
-          begin
-            // Single-line comment, remove it
-            Delete(Line, 1, CommentEndPos + 1);
-            Line := Trim(Line);
-            if Line = '' then
-              Continue;
-          end
-          else
-          begin
-            InParenComment := True;
-            Continue;
-          end;
-        end;
-
-        // Skip single-line // comments
-        if AnsiStartsStr('//', Line) then
-          Continue;
-
-        // If we previously saw "unit" on its own line, this line is the name
-        if UnitKeyFound then
-        begin
-          // Remove trailing semicolon
-          if AnsiEndsStr(';', Line) then
-            Delete(Line, Length(Line), 1);
-          Result := Trim(Line);
-        end
-        else
-        begin
-          LineLower := LowerCase(Line);
-
-          // Check for "unit" keyword alone on a line (name on next line)
-          if LineLower = 'unit' then
-            UnitKeyFound := True
-          // Check for "unit <name>;" on the same line
-          else if AnsiStartsStr('unit ', LineLower) then
-          begin
-            Delete(Line, 1, 5);  // Remove "unit "
-            Line := Trim(Line);
-
-            // Remove trailing semicolon
-            if AnsiEndsStr(';', Line) then
-              Delete(Line, Length(Line), 1);
-
-            Result := Trim(Line);
-          end;
-        end;
-      end;
-    finally
-      CloseFile(F);
-    end;
+    Lines.Text := ReadFile(AFilePath);
   except
     // If we can't read the file, skip it
-    Result := '';
+    Exit;
+  end;
+
+  InBraceComment := False;
+  InParenComment := False;
+  UnitKeyFound := False;
+
+  // Read lines looking for "unit <name>;"
+  I := 0;
+  while (I < Lines.Count) and (Result = '') do
+  begin
+    Line := Trim(Lines[I]);
+    I := I + 1;
+
+    // Skip empty lines
+    if Line = '' then
+      Continue;
+
+    // Inside a multi-line { ... } comment
+    if InBraceComment then
+    begin
+      if not SkipPast(Line, '}') then
+        Continue;  // Still inside comment block
+      InBraceComment := False;
+      if Line = '' then
+        Continue;
+    end;
+
+    // Inside a multi-line (* ... *) comment
+    if InParenComment then
+    begin
+      if not SkipPast(Line, '*)') then
+        Continue;
+      InParenComment := False;
+      if Line = '' then
+        Continue;
+    end;
+
+    // A comment starting the line: one-line (removed) or the start of a block
+    if StartsStr('{', Line) then
+    begin
+      if not SkipPast(Line, '}') then
+      begin
+        InBraceComment := True;
+        Continue;
+      end;
+      if Line = '' then
+        Continue;
+    end;
+
+    if StartsStr('(*', Line) then
+    begin
+      if not SkipPast(Line, '*)') then
+      begin
+        InParenComment := True;
+        Continue;
+      end;
+      if Line = '' then
+        Continue;
+    end;
+
+    // Skip single-line // comments
+    if StartsStr('//', Line) then
+      Continue;
+
+    // If we previously saw "unit" on its own line, this line is the name
+    if UnitKeyFound then
+      Result := WithoutSemicolon(Line)
+    else
+    begin
+      LineLower := LowerCase(Line);
+      // "unit" alone on a line (name on the next line)
+      if LineLower = 'unit' then
+        UnitKeyFound := True
+      // "unit <name>;" on the same line
+      else if StartsStr('unit ', LineLower) then
+        Result := WithoutSemicolon(Copy(Line, 5, Length(Line) - 5));
+    end;
   end;
 end;
 
-class function TBootstrapGenerator.DiscoverUnits(
+static function TBootstrapGenerator.DiscoverUnits(
   const ABasePath: string;
   AUnitPaths: TConditionalPathList;
   AManualMode: Boolean;
@@ -193,16 +169,16 @@ class function TBootstrapGenerator.DiscoverUnits(
 ): TStringList;
 var
   AllDirs, Units: TStringList;
-  Dir, UnitFile, DiscoveredUnit: string;
-  SearchRec: TSearchRec;
+  Dir, Name, DiscoveredUnit: string;
+  Names: TStringList;
   ConditionalPath: TConditionalPath;
-  I: Integer;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
-  Units := TStringList.Create;
+  Units := TStringList.Create();
   try
     if AManualMode then
     begin
@@ -224,34 +200,28 @@ begin
         Units.Add(ExcludeTrailingPathDelimiter(ABasePath));  // Base directory
         Units.AddStrings(AllDirs);
       finally
-        AllDirs.Free;
+        AllDirs.Free();
       end;
     end;
 
     // Scan each directory for .pas files
     for Dir in Units do
     begin
-      if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.pas', faAnyFile and not faDirectory, SearchRec) = 0 then
-      begin
-        try
-          repeat
-            UnitFile := IncludeTrailingPathDelimiter(Dir) + SearchRec.Name;
-            DiscoveredUnit := ParseUnitName(UnitFile);
-
-            if DiscoveredUnit <> '' then
-              Result.Add(DiscoveredUnit);
-          until FindNext(SearchRec) <> 0;
-        finally
-          FindClose(SearchRec);
+      Names := TUtils.ListNames(Dir, False);
+      for Name in Names do
+        if MatchGlob(Name, '*.pas') then
+        begin
+          DiscoveredUnit := ParseUnitName(IncludeTrailingPathDelimiter(Dir) + Name);
+          if DiscoveredUnit <> '' then
+            Result.Add(DiscoveredUnit);
         end;
-      end;
     end;
   finally
-    Units.Free;
+    Units.Free();
   end;
 end;
 
-class function TBootstrapGenerator.GenerateBootstrapProgram(
+static function TBootstrapGenerator.GenerateBootstrapProgram(
   AConfig: TProjectConfig;
   const AOutputPath: string;
   AActiveDefines: TStringList
@@ -259,9 +229,8 @@ class function TBootstrapGenerator.GenerateBootstrapProgram(
 var
   Units, FilteredUnits: TStringList;
   BootstrapCode: string;
-  F: TextFile;
   CurrentUnitName: string;
-  I: Integer;
+  I: Int;
   BasePath: string;
 begin
   Result := False;
@@ -279,7 +248,7 @@ begin
 
   try
     // Apply bootstrapExclude filter
-    FilteredUnits := TStringList.Create;
+    FilteredUnits := TStringList.Create();
     try
       for I := 0 to Units.Count - 1 do
       begin
@@ -322,13 +291,7 @@ begin
 
       // Write to file
       try
-        AssignFile(F, AOutputPath);
-        Rewrite(F);
-        try
-          Write(F, BootstrapCode);
-        finally
-          CloseFile(F);
-        end;
+        WriteFile(AOutputPath, BootstrapCode);
 
         TUtils.LogInfo('Bootstrap program generated: ' + AOutputPath);
         Result := True;
@@ -340,11 +303,11 @@ begin
         end;
       end;
     finally
-      FilteredUnits.Free;
+      FilteredUnits.Free();
     end;
 
   finally
-    Units.Free;
+    Units.Free();
   end;
 end;
 

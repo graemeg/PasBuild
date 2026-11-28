@@ -1,1 +1,1 @@
-'${build.date}'
+${build.date}

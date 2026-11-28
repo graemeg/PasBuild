@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.Compile;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -28,7 +26,7 @@ type
     function GetName: string; override;
     function BuildCompilerCommand(const ASourcePath: string): string;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -59,30 +57,30 @@ var
   Profile: TProfile;
   ConditionalPath: TConditionalPath;
   BasePath, s: string;
-  I: Integer;
+  I: Int;
   Backend: TCompilerBackend;
 begin
-  Backend := TUtils.GetCompilerBackend;
+  Backend := TUtils.GetCompilerBackend();
 
   OutputDir := TUtils.NormalizePath(Config.BuildConfig.OutputDirectory);
   ExeName := Config.BuildConfig.ExecutableName;
   if ExeName <> '' then
-    ExeName := ExeName + TUtils.GetPlatformExecutableSuffix;
+    ExeName := ExeName + TUtils.GetPlatformExecutableSuffix();
 
-  Result := Backend.BaseCommand;
+  Result := Backend.BaseCommand();
   AppendFlag(Result, Backend.SourceFlag(ASourcePath));
   AppendFlag(Result, Backend.OutputFlags(OutputDir, ExeName));
   AppendFlag(Result, Backend.UnitOutputDirFlag(
     OutputDir + DirectorySeparator + 'units'));
-  AppendFlag(Result, Backend.IncrementalFlag);
+  AppendFlag(Result, Backend.IncrementalFlag());
 
   // A library's bootstrap program only exists to compile every unit;
   // linking it would require the system libraries those units import
   if Config.BuildConfig.ProjectType = ptLibrary then
-    AppendFlag(Result, Backend.SkipLinkFlag);
+    AppendFlag(Result, Backend.SkipLinkFlag());
 
   // Collect all active defines (global + profile)
-  ActiveDefines := TStringList.Create;
+  ActiveDefines := TStringList.Create();
   try
     ActiveDefines.Duplicates := dupIgnore;
     ActiveDefines.Sorted := True;
@@ -113,7 +111,7 @@ begin
     begin
       // Manual mode: Only use paths explicitly listed in <unitPaths>
       // Apply conditional filtering to manual paths
-      UnitPaths := TStringList.Create;
+      UnitPaths := TStringList.Create();
       try
         UnitPaths.Duplicates := dupIgnore;
         UnitPaths.Sorted := True;
@@ -128,7 +126,7 @@ begin
         for UnitPath in UnitPaths do
           AppendFlag(Result, Backend.UnitPathFlag(UnitPath));
       finally
-        UnitPaths.Free;
+        UnitPaths.Free();
       end;
     end
     else
@@ -161,7 +159,7 @@ begin
         for UnitPath in UnitPaths do
           AppendFlag(Result, Backend.UnitPathFlag(UnitPath));
       finally
-        UnitPaths.Free;
+        UnitPaths.Free();
       end;
     end;
 
@@ -175,7 +173,7 @@ begin
     // Add module dependency source directories for backends that compile
     // dependencies from source.  They follow the units paths so any cached
     // dependency units are found first.
-    if Backend.CompilesDependenciesFromSource then
+    if Backend.CompilesDependenciesFromSource() then
       for I := 0 to Config.BuildConfig.ResolvedModuleSourcePaths.Count - 1 do
       begin
         UnitPath := TUtils.NormalizePath(Config.BuildConfig.ResolvedModuleSourcePaths[I]);
@@ -187,7 +185,7 @@ begin
     AppendFlag(Result, Backend.IncludePathFlag(OutputDir));
 
     // Check all unit paths (both base and subdirs) for *.inc files
-    IncludePaths := TStringList.Create;
+    IncludePaths := TStringList.Create();
     try
       IncludePaths.Duplicates := dupIgnore;
       IncludePaths.Sorted := True;
@@ -214,7 +212,7 @@ begin
       else
       begin
         // Auto-scan mode: Use full auto-scan with conditional filtering
-        IncludePaths.Free;
+        IncludePaths.Free();
         // Use IncludePaths if specified, otherwise fall back to UnitPaths
         if Config.BuildConfig.IncludePaths.Count > 0 then
           IncludePaths := TUtils.ScanForIncludePathsFiltered(
@@ -233,7 +231,7 @@ begin
       for IncludePath in IncludePaths do
         AppendFlag(Result, Backend.IncludePathFlag(IncludePath));
     finally
-      IncludePaths.Free;
+      IncludePaths.Free();
     end;
 
     // Add global defines
@@ -258,11 +256,11 @@ begin
     end;
 
   finally
-    ActiveDefines.Free;
+    ActiveDefines.Free();
   end;
 end;
 
-function TCompileCommand.Execute: Integer;
+function TCompileCommand.Execute: Int;
 var
   MainSourcePath, OutputDir, UnitsDir, BootstrapPath, ProfileId: string;
   Command: string;
@@ -306,7 +304,7 @@ begin
     BootstrapPath := OutputDir + DirectorySeparator + 'bootstrap_program.pas';
 
     // Collect active defines (same logic as BuildCompilerCommand)
-    ActiveDefines := TStringList.Create;
+    ActiveDefines := TStringList.Create();
     try
       ActiveDefines.Duplicates := dupIgnore;
       ActiveDefines.Sorted := True;
@@ -327,7 +325,7 @@ begin
         Exit;
       end;
     finally
-      ActiveDefines.Free;
+      ActiveDefines.Free();
     end;
 
     // Use bootstrap program as main source
@@ -348,10 +346,10 @@ begin
   // Check the configured compiler responds to a version probe.  Report the
   // actual executable (which may be a --compiler override like ppcx64), not a
   // hardcoded 'fpc' — the old message misled users who passed --compiler.
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     TUtils.LogError('Compiler not found or not responding: '
-      + TUtils.GetCompilerBackend.Executable);
+      + TUtils.GetCompilerBackend().Executable);
     TUtils.LogError('Check the path passed to --compiler, or install the '
       + 'compiler and add it to your PATH');
     Result := 1;
@@ -368,7 +366,7 @@ begin
       TUtils.LogInfo('Found ' + IntToStr(SourceFiles.Count) + ' source file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputUnits.lst', SourceFiles);
     finally
-      SourceFiles.Free;
+      SourceFiles.Free();
     end;
 
     // Collect and write include files list
@@ -378,7 +376,7 @@ begin
         TUtils.LogInfo('Found ' + IntToStr(IncludeFiles.Count) + ' include file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputIncludeFiles.lst', IncludeFiles);
     finally
-      IncludeFiles.Free;
+      IncludeFiles.Free();
     end;
 
     LogFile := StatusDir + DirectorySeparator + 'compiler.log';
@@ -399,9 +397,9 @@ begin
   begin
     // Verbose mode: Show full FPC output to console
     TUtils.LogInfo('Build command: ' + Command);
-    WriteLn;
+    WriteLn();
     Result := TUtils.ExecuteProcess(Command, True);
-    WriteLn;
+    WriteLn();
     if Result = 0 then
       TUtils.LogInfo('Build successful')
     else
@@ -422,9 +420,9 @@ begin
     begin
       // Fallback if status directory creation failed
       TUtils.LogInfo('Build command: ' + Command);
-      WriteLn;
+      WriteLn();
       Result := TUtils.ExecuteProcess(Command, True);
-      WriteLn;
+      WriteLn();
       if Result = 0 then
         TUtils.LogInfo('Build successful')
       else
@@ -435,12 +433,12 @@ end;
 
 function TCompileCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   try
     // compile depends on: process-resources
     Result.Add(TProcessResourcesCommand.Create(Config, Config.ResourcesConfig, Config.BuildConfig.OutputDirectory));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;

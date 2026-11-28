@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.Install;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -25,7 +23,7 @@ type
   protected
     function GetName: string; override;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -44,13 +42,13 @@ begin
   Result := 'install';
 end;
 
-function TInstallCommand.Execute: Integer;
+function TInstallCommand.Execute: Int;
 var
   TargetId, UnitsDir, SourceDir: string;
   Repo: TLocalRepository;
   Metadata: TArtifactMetadata;
   DepArray: TMetadataDependencyArray;
-  I, PPUCount, OCount, SourceCount: Integer;
+  I, PPUCount, OCount, SourceCount: Int;
   PackagingStr: string;
   FromSource: Boolean;
 begin
@@ -75,7 +73,7 @@ begin
   end;
 
   try
-    TargetId := TUtils.GetTargetQuadruplet;
+    TargetId := TUtils.GetTargetQuadruplet();
   except
     on E: Exception do
     begin
@@ -100,10 +98,10 @@ begin
     too and spare that work, but only the compiler binary that wrote them can
     use them (and a --no-incremental build has none).  FPC links the compiled
     units themselves. }
-  FromSource := TUtils.GetCompilerBackend.CompilesDependenciesFromSource;
+  FromSource := TUtils.GetCompilerBackend().CompilesDependenciesFromSource();
   SourceDir := TUtils.NormalizePath(Config.BuildConfig.SourceDirectory);
 
-  Repo := TLocalRepository.Create;
+  Repo := TLocalRepository.Create();
   try
     PPUCount := Repo.CountFiles(UnitsDir, '*.ppu');
     OCount := Repo.CountFiles(UnitsDir, '*.o');
@@ -159,7 +157,7 @@ begin
       end;
     end;
 
-    Metadata := TArtifactMetadata.Create;
+    Metadata := TArtifactMetadata.Create();
     try
       Metadata.Name := Config.Name;
       Metadata.Version := Config.Version;
@@ -171,11 +169,11 @@ begin
       end;
       Metadata.Packaging := PackagingStr;
 
-      Metadata.Compiler := TUtils.DetectCompilerName;
-      Metadata.CompilerVersion := TUtils.DetectCompilerVersion;
-      Metadata.TargetCPU := TUtils.DetectTargetCPU;
-      Metadata.TargetOS := TUtils.DetectTargetOS;
-      Metadata.Timestamp := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+      Metadata.Compiler := TUtils.DetectCompilerName();
+      Metadata.CompilerVersion := TUtils.DetectCompilerVersion();
+      Metadata.TargetCPU := TUtils.DetectTargetCPU();
+      Metadata.TargetOS := TUtils.DetectTargetOS();
+      Metadata.Timestamp := TUtils.LocalTimestamp();
 
       SetLength(DepArray, Config.Dependencies.Count + Config.ModuleDependencies.Count);
 
@@ -204,7 +202,7 @@ begin
         end;
       end;
     finally
-      Metadata.Free;
+      Metadata.Free();
     end;
 
     TUtils.LogInfo('Installed ' + Config.Name + ':' + Config.Version +
@@ -212,13 +210,13 @@ begin
     TUtils.LogInfo('  -> ' + Repo.GetArtifactPath(
                    Config.Name, Config.Version, TargetId));
   finally
-    Repo.Free;
+    Repo.Free();
   end;
 end;
 
 function TInstallCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   { An application is not installed, so there is nothing to compile for it. }
   if Config.BuildConfig.ProjectType = ptApplication then
     Exit;
@@ -226,7 +224,7 @@ begin
     // install depends on: compile (which itself depends on process-resources)
     Result.Add(TCompileCommand.Create(Config, ProfileIds));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;

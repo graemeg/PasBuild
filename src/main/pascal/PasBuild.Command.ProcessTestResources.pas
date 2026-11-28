@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.ProcessTestResources;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -33,14 +31,14 @@ type
     constructor Create(AConfig: TProjectConfig; AResourcesConfig: TResourcesConfig; const ATargetDir: string); reintroduce;
 
     function GetName: string; override;
-    function Execute: Integer; override;
+    function Execute: Int; override;
   end;
 
 implementation
 
 uses
   PasBuild.Utils,
-  StrUtils;
+  StrUtils, IO.Files;
 
 { TProcessTestResourcesCommand }
 
@@ -57,35 +55,27 @@ begin
 end;
 
 function TProcessTestResourcesCommand.ApplyFiltering(const AContent: string): string;
-var
-  Now: TDateTime;
 begin
   Result := AContent;
-  Now := SysUtils.Now;
 
   // Replace project variables
-  Result := StringReplace(Result, '${project.name}', Config.Name, [rfReplaceAll]);
-  Result := StringReplace(Result, '${project.version}', Config.Version, [rfReplaceAll]);
-  Result := StringReplace(Result, '${project.author}', Config.Author, [rfReplaceAll]);
-  Result := StringReplace(Result, '${project.license}', Config.License, [rfReplaceAll]);
+  Result := ReplaceAll(Result, '${project.name}', Config.Name);
+  Result := ReplaceAll(Result, '${project.version}', Config.Version);
+  Result := ReplaceAll(Result, '${project.author}', Config.Author);
+  Result := ReplaceAll(Result, '${project.license}', Config.License);
 
   // Replace build-time variables (ISO-8601 format)
-  Result := StringReplace(Result, '${build.date}', FormatDateTime('yyyy-mm-dd', Now), [rfReplaceAll]);
-  Result := StringReplace(Result, '${build.time}', FormatDateTime('hh:nn:ss', Now), [rfReplaceAll]);
-  Result := StringReplace(Result, '${build.timestamp}', FormatDateTime('yyyy-mm-dd''T''hh:nn:ss', Now), [rfReplaceAll]);
+  Result := ReplaceAll(Result, '${build.date}', TUtils.LocalDateStamp());
+  Result := ReplaceAll(Result, '${build.time}', TUtils.LocalTimeOfDay());
+  Result := ReplaceAll(Result, '${build.timestamp}', TUtils.LocalTimestamp());
 end;
 
 function TProcessTestResourcesCommand.ProcessFile(const ASourceFile, ARelativePath: string): Boolean;
 var
-  TargetFile: string;
-  SourceContent, FilteredContent: string;
-  SourceStream: TFileStream;
-  TargetStream: TFileStream;
-  TargetDir: string;
+  TargetFile, TargetDir: string;
 begin
   Result := False;
 
-  // Build target file path
   TargetFile := IncludeTrailingPathDelimiter(FTargetDir) + ARelativePath;
 
   // Create target directory if needed
@@ -101,45 +91,11 @@ begin
 
   try
     if FResourcesConfig.Filtering then
-    begin
       // Read file, apply filtering, write to target
-      SourceStream := TFileStream.Create(ASourceFile, fmOpenRead or fmShareDenyWrite);
-      try
-        SetLength(SourceContent, SourceStream.Size);
-        if SourceStream.Size > 0 then
-          SourceStream.ReadBuffer(SourceContent[1], SourceStream.Size);
-      finally
-        SourceStream.Free;
-      end;
-
-      // Apply variable substitution
-      FilteredContent := ApplyFiltering(SourceContent);
-
-      // Write filtered content
-      TargetStream := TFileStream.Create(TargetFile, fmCreate);
-      try
-        if Length(FilteredContent) > 0 then
-          TargetStream.WriteBuffer(FilteredContent[1], Length(FilteredContent));
-      finally
-        TargetStream.Free;
-      end;
-    end
+      WriteFile(TargetFile, ApplyFiltering(ReadFile(ASourceFile)))
     else
-    begin
       // Simple copy without filtering
-      SourceStream := TFileStream.Create(ASourceFile, fmOpenRead or fmShareDenyWrite);
-      try
-        TargetStream := TFileStream.Create(TargetFile, fmCreate);
-        try
-          TargetStream.CopyFrom(SourceStream, SourceStream.Size);
-        finally
-          TargetStream.Free;
-        end;
-      finally
-        SourceStream.Free;
-      end;
-    end;
-
+      CopyFile(ASourceFile, TargetFile, True);
     Result := True;
   except
     on E: Exception do
@@ -152,52 +108,39 @@ end;
 
 procedure TProcessTestResourcesCommand.CopyResources(const ASourceDir, ATargetDir: string);
 var
-  SearchRec: TSearchRec;
-  SourcePath, RelativePath: string;
+  Names: TStringList;
+  SourcePath, Path, RelativePath: string;
+  I: Int;
 begin
   SourcePath := IncludeTrailingPathDelimiter(ASourceDir);
 
-  // Process all files in current directory
-  if FindFirst(SourcePath + '*', faAnyFile, SearchRec) = 0 then
+  // Subdirectories first are not needed: order follows the sorted listing
+  Names := TUtils.ListNames(ASourceDir, True);
+  for I := 0 to Names.Count - 1 do
+    CopyResources(SourcePath + Names[I], ATargetDir);
+
+  Names := TUtils.ListNames(ASourceDir, False);
+  for I := 0 to Names.Count - 1 do
   begin
-    try
-      repeat
-        // Skip . and ..
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
+    Path := SourcePath + Names[I];
+    // Path relative to the resources root
+    RelativePath := Copy(Path, Length(FResourcesConfig.Directory) + 1,
+      Length(Path) - Length(FResourcesConfig.Directory) - 1);
 
-        RelativePath := SearchRec.Name;
-
-        if (SearchRec.Attr and faDirectory) = faDirectory then
-        begin
-          // Recursively process subdirectory
-          CopyResources(SourcePath + SearchRec.Name, ATargetDir);
-        end
+    if ProcessFile(Path, RelativePath) then
+    begin
+      if FVerbose then
+      begin
+        if FResourcesConfig.Filtering then
+          TUtils.LogInfo('  Filtered: ' + RelativePath)
         else
-        begin
-          // Calculate relative path from source root
-          RelativePath := Copy(SourcePath + SearchRec.Name, Length(FResourcesConfig.Directory) + 2, MaxInt);
-
-          // Process file
-          if ProcessFile(SourcePath + SearchRec.Name, RelativePath) then
-          begin
-            if FVerbose then
-            begin
-              if FResourcesConfig.Filtering then
-                TUtils.LogInfo('  Filtered: ' + RelativePath)
-              else
-                TUtils.LogInfo('  Copied: ' + RelativePath);
-            end;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
+          TUtils.LogInfo('  Copied: ' + RelativePath);
+      end;
     end;
   end;
 end;
 
-function TProcessTestResourcesCommand.Execute: Integer;
+function TProcessTestResourcesCommand.Execute: Int;
 var
   SourceDir: string;
 begin

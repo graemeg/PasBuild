@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.Package;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Zipper,
+  Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Command.Clean,
@@ -28,11 +26,11 @@ type
   private
     function GetArchiveFileName: string;
     function FindFileWithVariants(const ABaseName: string): string;
-    function CreateArchive(const AArchiveName: string): Integer;
+    function CreateArchive(const AArchiveName: string): Int;
   protected
     function GetName: string; override;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -47,13 +45,13 @@ end;
 
 function TPackageCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False); // Don't own the objects
+  Result := TBuildCommandList.Create(); // Don't own the objects
   try
     // Package depends on: clean → compile
     Result.Add(TCleanCommand.Create(Config, ProfileIds));
     Result.Add(TCompileCommand.Create(Config, ProfileIds));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
@@ -75,7 +73,7 @@ begin
 
   Result := OutputDir + DirectorySeparator +
             BaseName + '-' + Config.Version + '-' +
-            TUtils.GetPackagePlatformSuffix + '.zip';
+            TUtils.GetPackagePlatformSuffix() + '.zip';
 end;
 
 function TPackageCommand.FindFileWithVariants(const ABaseName: string): string;
@@ -105,9 +103,9 @@ begin
   end;
 end;
 
-function TPackageCommand.CreateArchive(const AArchiveName: string): Integer;
+function TPackageCommand.CreateArchive(const AArchiveName: string): Int;
 var
-  Zip: TZipper;
+  Zip: TZipBuilder;
   OutputDir, ExeName, ExePath: string;
   LicenseFile, ReadmeFile, ManifestFile: string;
   FilesToAdd: TStringList;
@@ -120,7 +118,7 @@ begin
   ExeName := Config.BuildConfig.ExecutableName;
   if ExeName = '' then
     ExeName := 'app';
-  ExeName := ExeName + TUtils.GetPlatformExecutableSuffix;
+  ExeName := ExeName + TUtils.GetPlatformExecutableSuffix();
   ExePath := OutputDir + DirectorySeparator + ExeName;
 
   // Check if executable exists
@@ -132,7 +130,7 @@ begin
   end;
 
   // Build list of files to include
-  FilesToAdd := TStringList.Create;
+  FilesToAdd := TStringList.Create();
   try
     // Always include the executable
     FilesToAdd.Add(ExePath);
@@ -166,32 +164,31 @@ begin
     end;
 
     // Create the ZIP archive
-    Zip := TZipper.Create;
+    Zip := TZipBuilder.Create();
     try
-      Zip.FileName := AArchiveName;
 
       // Add files with flat structure (no directories)
       for FileToAdd in FilesToAdd do
       begin
         TUtils.LogInfo('Adding to archive: ' + FileToAdd);
-        Zip.Entries.AddFileEntry(FileToAdd, ExtractFileName(FileToAdd));
+        Zip.Add(FileToAdd, ExtractFileName(FileToAdd));
       end;
 
       // Create the archive
-      Zip.ZipAllFiles;
+      Zip.WriteTo(AArchiveName);
 
       TUtils.LogInfo('Created archive: ' + AArchiveName);
 
     finally
-      Zip.Free;
+      Zip.Free();
     end;
 
   finally
-    FilesToAdd.Free;
+    FilesToAdd.Free();
   end;
 end;
 
-function TPackageCommand.Execute: Integer;
+function TPackageCommand.Execute: Int;
 var
   ArchiveName: string;
 begin
@@ -200,13 +197,13 @@ begin
   TUtils.LogInfo('Creating release package...');
 
   // Get archive filename
-  ArchiveName := GetArchiveFileName;
+  ArchiveName := GetArchiveFileName();
 
   // Delete existing archive if present
   if FileExists(ArchiveName) then
   begin
     TUtils.LogInfo('Removing existing archive: ' + ArchiveName);
-    if not DeleteFile(ArchiveName) then
+    if not TUtils.TryDeleteFile(ArchiveName) then
     begin
       TUtils.LogError('Failed to delete existing archive: ' + ArchiveName);
       Result := 1;

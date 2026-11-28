@@ -10,8 +10,6 @@
 
 program PasBuild.Test.CLI;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.CLI;
@@ -35,7 +33,7 @@ begin
       WriteLn('  Error: ', Args.ErrorMessage);
     WriteLn;
     TArgumentParser.ShowHelp;
-    Args.ProfileIds.Free;
+    Args.ProfileIds.Free();
     Exit;
   end;
 
@@ -44,7 +42,7 @@ begin
     WriteLn('  Action: Show Version');
     WriteLn;
     TArgumentParser.ShowVersion;
-    Args.ProfileIds.Free;
+    Args.ProfileIds.Free();
     Exit;
   end;
 
@@ -71,7 +69,7 @@ begin
     WriteLn('[SUCCESS] Arguments parsed correctly');
   end;
 
-  Args.ProfileIds.Free;
+  Args.ProfileIds.Free();
 end;
 
 begin

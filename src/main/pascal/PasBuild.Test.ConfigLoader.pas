@@ -10,8 +10,6 @@
 
 program TestConfigLoader;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.Types,
@@ -81,7 +79,7 @@ begin
         WriteLn('  ✗ Configuration is invalid');
 
     finally
-      Config.Free;
+      Config.Free();
     end;
 
   except

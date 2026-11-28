@@ -10,13 +10,10 @@
 
 unit PasBuild.Remote.Manifest;
 
-{$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
-
 interface
 
 uses
-  Classes, SysUtils, DOM, XMLRead,
+  Classes, SysUtils, Generics.Collections, Xml.Types, Xml.Reader,
   PasBuild.Repository;
 
 type
@@ -62,15 +59,15 @@ type
 
   TManifestParser = class
   private
-    class function GetNodeText(AParent: TDOMNode; const ATagName: string;
+    static function GetNodeText(AParent: TXMLElement; const ATagName: string;
       const ADefault: string = ''): string;
-    class procedure ParseOrigin(AOriginNode: TDOMNode; AManifest: TReleaseManifest);
-    class procedure ParseCompilers(ACompilersNode: TDOMNode; AManifest: TReleaseManifest);
-    class procedure ParseDependencies(ADepsNode: TDOMNode; AManifest: TReleaseManifest);
-    class procedure ValidateManifest(AManifest: TReleaseManifest);
+    static procedure ParseOrigin(AOriginNode: TXMLElement; AManifest: TReleaseManifest);
+    static procedure ParseCompilers(ACompilersNode: TXMLElement; AManifest: TReleaseManifest);
+    static procedure ParseDependencies(ADepsNode: TXMLElement; AManifest: TReleaseManifest);
+    static procedure ValidateManifest(AManifest: TReleaseManifest);
   public
-    class function ParseVersionManifest(const AFilePath: string): TReleaseManifest;
-    class function ParseVersionManifestFromString(const AXml: string): TReleaseManifest;
+    static function ParseVersionManifest(const AFilePath: string): TReleaseManifest;
+    static function ParseVersionManifestFromString(const AXml: string): TReleaseManifest;
   end;
 
 implementation
@@ -82,7 +79,7 @@ uses
 
 function TReleaseManifest.IsCompatibleWith(const ACompilerName: string): Boolean;
 var
-  I: Integer;
+  I: Int;
 begin
   if Length(FCompilers) = 0 then
     Exit(True);
@@ -96,7 +93,7 @@ end;
 
 function TReleaseManifest.MinVersionFor(const ACompilerName: string): string;
 var
-  I: Integer;
+  I: Int;
 begin
   Result := '';
   for I := 0 to High(FCompilers) do
@@ -106,25 +103,25 @@ end;
 
 { TManifestParser }
 
-class function TManifestParser.GetNodeText(AParent: TDOMNode;
+static function TManifestParser.GetNodeText(AParent: TXMLElement;
   const ATagName: string; const ADefault: string): string;
 var
-  Node: TDOMNode;
+  S: string;
 begin
   Result := ADefault;
-  if not Assigned(AParent) then
+  if AParent = nil then
     Exit;
-  Node := AParent.FindNode(UnicodeString(ATagName));
-  if Assigned(Node) and Assigned(Node.FirstChild) then
-    Result := Trim(string(Node.TextContent));
+  S := Trim(AParent.ChildText(ATagName));
+  if S <> '' then
+    Result := S;
 end;
 
-class procedure TManifestParser.ParseOrigin(AOriginNode: TDOMNode;
+static procedure TManifestParser.ParseOrigin(AOriginNode: TXMLElement;
   AManifest: TReleaseManifest);
 var
   SizeStr: string;
 begin
-  if not Assigned(AOriginNode) then
+  if AOriginNode = nil then
     Exit;
 
   AManifest.OriginUrl := GetNodeText(AOriginNode, 'url');
@@ -137,92 +134,65 @@ begin
     AManifest.OriginSize := 0;
 end;
 
-class procedure TManifestParser.ParseCompilers(ACompilersNode: TDOMNode;
+static procedure TManifestParser.ParseCompilers(ACompilersNode: TXMLElement;
   AManifest: TReleaseManifest);
 var
-  Node: TDOMNode;
+  Items: TList<TXMLElement>;
   Arr: TCompilerRequirementArray;
-  Count, I: Integer;
+  I: Int;
 begin
-  if not Assigned(ACompilersNode) then
+  if ACompilersNode = nil then
     Exit;
 
-  Count := 0;
-  Node := ACompilersNode.FirstChild;
-  while Assigned(Node) do
+  Items := ACompilersNode.Elements('compiler');
+  SetLength(Arr, Items.Count);
+  for I := 0 to Items.Count - 1 do
   begin
-    if (Node.NodeType = ELEMENT_NODE) and (Node.NodeName = 'compiler') then
-      Inc(Count);
-    Node := Node.NextSibling;
-  end;
-
-  SetLength(Arr, Count);
-  I := 0;
-  Node := ACompilersNode.FirstChild;
-  while Assigned(Node) do
-  begin
-    if (Node.NodeType = ELEMENT_NODE) and (Node.NodeName = 'compiler') then
-    begin
-      Arr[I].Name := GetNodeText(Node, 'name');
-      Arr[I].MinimumVersion := GetNodeText(Node, 'minimumVersion');
-      Inc(I);
-    end;
-    Node := Node.NextSibling;
+    Arr[I].Name := GetNodeText(Items[I], 'name');
+    Arr[I].MinimumVersion := GetNodeText(Items[I], 'minimumVersion');
   end;
   AManifest.Compilers := Arr;
 end;
 
-class procedure TManifestParser.ParseDependencies(ADepsNode: TDOMNode;
+static procedure TManifestParser.ParseDependencies(ADepsNode: TXMLElement;
   AManifest: TReleaseManifest);
 var
-  Node: TDOMNode;
+  Items: TList<TXMLElement>;
   Arr: TMetadataDependencyArray;
-  Count, I: Integer;
+  I: Int;
 begin
-  if not Assigned(ADepsNode) then
+  if ADepsNode = nil then
     Exit;
 
-  Count := 0;
-  Node := ADepsNode.FirstChild;
-  while Assigned(Node) do
+  Items := ADepsNode.Elements('dependency');
+  SetLength(Arr, Items.Count);
+  for I := 0 to Items.Count - 1 do
   begin
-    if (Node.NodeType = ELEMENT_NODE) and (Node.NodeName = 'dependency') then
-      Inc(Count);
-    Node := Node.NextSibling;
-  end;
-
-  SetLength(Arr, Count);
-  I := 0;
-  Node := ADepsNode.FirstChild;
-  while Assigned(Node) do
-  begin
-    if (Node.NodeType = ELEMENT_NODE) and (Node.NodeName = 'dependency') then
-    begin
-      Arr[I].Name := GetNodeText(Node, 'name');
-      Arr[I].Version := GetNodeText(Node, 'version');
-      Inc(I);
-    end;
-    Node := Node.NextSibling;
+    Arr[I].Name := GetNodeText(Items[I], 'name');
+    Arr[I].Version := GetNodeText(Items[I], 'version');
   end;
   AManifest.Dependencies := Arr;
 end;
 
 function IsValidSha256Hex(const AValue: string): Boolean;
 var
-  I: Integer;
+  I, B: Int;
 begin
   Result := False;
   if Length(AValue) <> 64 then
     Exit;
-  for I := 1 to 64 do
-    if not (AValue[I] in ['0'..'9', 'a'..'f', 'A'..'F']) then
+  for I := 0 to 63 do
+  begin
+    B := AValue[I];
+    if not (((B >= Ord('0')) and (B <= Ord('9'))) or ((B >= Ord('a')) and (B <= Ord('f'))) or
+            ((B >= Ord('A')) and (B <= Ord('F')))) then
       Exit;
+  end;
   Result := True;
 end;
-
-class procedure TManifestParser.ValidateManifest(AManifest: TReleaseManifest);
+static procedure TManifestParser.ValidateManifest(AManifest: TReleaseManifest);
 var
-  I: Integer;
+  I: Int;
 begin
   if not TUtils.IsValidPackageName(AManifest.Name) then
     raise EManifestError.CreateFmt(
@@ -260,76 +230,39 @@ begin
       [AManifest.Name, AManifest.Version]);
 end;
 
-class function TManifestParser.ParseVersionManifest(
-  const AFilePath: string): TReleaseManifest;
+{ The manifest in the XML text AXml, validated. }
+function ParseManifestXml(const AXml: string): TReleaseManifest;
 var
-  Doc: TXMLDocument;
-  RootNode: TDOMNode;
+  Root: TXMLElement;
 begin
-  Doc := nil;
-  Result := TReleaseManifest.Create;
-  try
-    ReadXMLFile(Doc, AFilePath);
-    try
-      RootNode := Doc.DocumentElement;
+  Result := TReleaseManifest.Create();
+  Root := GetXML(AXml).Root;
+  if Root = nil then
+    raise EManifestError.Create('Manifest has no root element');
 
-      Result.Name := GetNodeText(RootNode, 'name');
-      Result.Version := GetNodeText(RootNode, 'version');
-      Result.Author := GetNodeText(RootNode, 'author');
-      Result.License := GetNodeText(RootNode, 'license');
-      Result.Description := GetNodeText(RootNode, 'description');
-      Result.PublishedAt := GetNodeText(RootNode, 'publishedAt');
+  Result.Name := TManifestParser.GetNodeText(Root, 'name');
+  Result.Version := TManifestParser.GetNodeText(Root, 'version');
+  Result.Author := TManifestParser.GetNodeText(Root, 'author');
+  Result.License := TManifestParser.GetNodeText(Root, 'license');
+  Result.Description := TManifestParser.GetNodeText(Root, 'description');
+  Result.PublishedAt := TManifestParser.GetNodeText(Root, 'publishedAt');
 
-      ParseOrigin(RootNode.FindNode('origin'), Result);
-      ParseCompilers(RootNode.FindNode('compilers'), Result);
-      ParseDependencies(RootNode.FindNode('dependencies'), Result);
-    finally
-      Doc.Free;
-    end;
-    ValidateManifest(Result);
-  except
-    Result.Free;
-    raise;
-  end;
+  TManifestParser.ParseOrigin(Root.Find('origin'), Result);
+  TManifestParser.ParseCompilers(Root.Find('compilers'), Result);
+  TManifestParser.ParseDependencies(Root.Find('dependencies'), Result);
+  TManifestParser.ValidateManifest(Result);
 end;
 
-class function TManifestParser.ParseVersionManifestFromString(
-  const AXml: string): TReleaseManifest;
-var
-  Stream: TStringStream;
-  Doc: TXMLDocument;
-  RootNode: TDOMNode;
+static function TManifestParser.ParseVersionManifest(
+  const AFilePath: string): TReleaseManifest;
 begin
-  Doc := nil;
-  Result := TReleaseManifest.Create;
-  Stream := TStringStream.Create(AXml);
-  try
-    try
-      ReadXMLFile(Doc, Stream);
-      try
-        RootNode := Doc.DocumentElement;
+  Result := ParseManifestXml(ReadFile(AFilePath));
+end;
 
-        Result.Name := GetNodeText(RootNode, 'name');
-        Result.Version := GetNodeText(RootNode, 'version');
-        Result.Author := GetNodeText(RootNode, 'author');
-        Result.License := GetNodeText(RootNode, 'license');
-        Result.Description := GetNodeText(RootNode, 'description');
-        Result.PublishedAt := GetNodeText(RootNode, 'publishedAt');
-
-        ParseOrigin(RootNode.FindNode('origin'), Result);
-        ParseCompilers(RootNode.FindNode('compilers'), Result);
-        ParseDependencies(RootNode.FindNode('dependencies'), Result);
-      finally
-        Doc.Free;
-      end;
-      ValidateManifest(Result);
-    except
-      Result.Free;
-      raise;
-    end;
-  finally
-    Stream.Free;
-  end;
+static function TManifestParser.ParseVersionManifestFromString(
+  const AXml: string): TReleaseManifest;
+begin
+  Result := ParseManifestXml(AXml);
 end;
 
 end.

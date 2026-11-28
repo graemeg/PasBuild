@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.Test;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -29,7 +27,7 @@ type
     function GetName: string; override;
     function BuildTestCompilerCommand(const ATestSourcePath: string): string;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -39,7 +37,7 @@ type
     function GetName: string; override;
     function BuildTestRunnerCommand(const ATestExecutable: string): string;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -60,13 +58,13 @@ end;
 
 function TTestCompileCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   try
     // test-compile depends on: compile, process-test-resources
     Result.Add(TCompileCommand.Create(Config, ProfileIds));
     Result.Add(TProcessTestResourcesCommand.Create(Config, Config.TestResourcesConfig, Config.BuildConfig.OutputDirectory));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
@@ -80,71 +78,71 @@ var
   ProfileId: string;
   ActiveDefines: TStringList;
   TestBaseDir: string;
-  I: Integer;
+  I: Int;
 begin
   // Base command with default flags
   OutputDir := TUtils.NormalizePath(Config.BuildConfig.OutputDirectory);
   TestBaseDir := TUtils.NormalizePath(Config.TestConfig.SourceDirectory);
 
-  Result := TUtils.GetCompilerBackend.BaseCommand;
-  AppendFlag(Result, TUtils.GetCompilerBackend.SourceFlag(ATestSourcePath));
-  AppendFlag(Result, TUtils.GetCompilerBackend.OutputFlags(
-    OutputDir, 'TestRunner' + TUtils.GetPlatformExecutableSuffix));
-  AppendFlag(Result, TUtils.GetCompilerBackend.UnitOutputDirFlag(
+  Result := TUtils.GetCompilerBackend().BaseCommand();
+  AppendFlag(Result, TUtils.GetCompilerBackend().SourceFlag(ATestSourcePath));
+  AppendFlag(Result, TUtils.GetCompilerBackend().OutputFlags(
+    OutputDir, 'TestRunner' + TUtils.GetPlatformExecutableSuffix()));
+  AppendFlag(Result, TUtils.GetCompilerBackend().UnitOutputDirFlag(
     OutputDir + DirectorySeparator + 'test-units'));
-  AppendFlag(Result, TUtils.GetCompilerBackend.IncrementalFlag);
+  AppendFlag(Result, TUtils.GetCompilerBackend().IncrementalFlag());
 
   // Link to already-compiled main units (compiled by 'compile' goal)
-  AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(
+  AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(
     OutputDir + DirectorySeparator + 'units'));
 
   // Add resolved module dependency paths (same paths used by the compile goal)
   for I := 0 to Config.BuildConfig.ResolvedModulePaths.Count - 1 do
   begin
     UnitPath := TUtils.NormalizePath(Config.BuildConfig.ResolvedModulePaths[I]);
-    AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(UnitPath));
+    AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(UnitPath));
   end;
 
   // Module dependency sources, for backends that compile them from source
-  if TUtils.GetCompilerBackend.CompilesDependenciesFromSource then
+  if TUtils.GetCompilerBackend().CompilesDependenciesFromSource() then
     for I := 0 to Config.BuildConfig.ResolvedModuleSourcePaths.Count - 1 do
     begin
       UnitPath := TUtils.NormalizePath(Config.BuildConfig.ResolvedModuleSourcePaths[I]);
-      AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(UnitPath));
+      AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(UnitPath));
     end;
 
   // Add main source directory so test code can reference compiler units directly
-  AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(
+  AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(
     TUtils.NormalizePath(Config.BuildConfig.SourceDirectory)));
 
   // Add explicit <unitPaths> entries from the build config (e.g. RTL sources)
   for I := 0 to Config.BuildConfig.UnitPaths.Count - 1 do
-    AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(
+    AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(
       TUtils.NormalizePath(Config.BuildConfig.UnitPaths[I].Path)));
 
   // Add test source directory and its subdirectories
-  AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(TestBaseDir));
+  AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(TestBaseDir));
 
   // Scan and add test subdirectories (unit paths)
   UnitPaths := TUtils.ScanForUnitPaths(TestBaseDir);
   try
     for UnitPath in UnitPaths do
-      AppendFlag(Result, TUtils.GetCompilerBackend.UnitPathFlag(UnitPath));
+      AppendFlag(Result, TUtils.GetCompilerBackend().UnitPathFlag(UnitPath));
   finally
-    UnitPaths.Free;
+    UnitPaths.Free();
   end;
 
   // Scan and add include paths for test directory
   IncludePaths := TUtils.ScanForIncludePaths(TestBaseDir);
   try
     for IncludePath in IncludePaths do
-      AppendFlag(Result, TUtils.GetCompilerBackend.IncludePathFlag(IncludePath));
+      AppendFlag(Result, TUtils.GetCompilerBackend().IncludePathFlag(IncludePath));
   finally
-    IncludePaths.Free;
+    IncludePaths.Free();
   end;
 
   // Collect active defines (global + profile)
-  ActiveDefines := TStringList.Create;
+  ActiveDefines := TStringList.Create();
   try
     ActiveDefines.Duplicates := dupIgnore;
     ActiveDefines.Sorted := True;
@@ -162,15 +160,15 @@ begin
 
     // Add defines to compiler command
     for Define in ActiveDefines do
-      AppendFlag(Result, TUtils.GetCompilerBackend.DefineFlag(Define));
+      AppendFlag(Result, TUtils.GetCompilerBackend().DefineFlag(Define));
 
   finally
-    ActiveDefines.Free;
+    ActiveDefines.Free();
   end;
 
   // Add global compiler options
   for Option in Config.BuildConfig.CompilerOptions do
-    AppendFlag(Result, TUtils.GetCompilerBackend.ExtraOptionFlag(Option));
+    AppendFlag(Result, TUtils.GetCompilerBackend().ExtraOptionFlag(Option));
 
   // Add profile-specific compiler options
   for ProfileId in ProfileIds do
@@ -179,12 +177,12 @@ begin
     if Assigned(Profile) then
     begin
       for Option in Profile.CompilerOptions do
-        AppendFlag(Result, TUtils.GetCompilerBackend.ExtraOptionFlag(Option));
+        AppendFlag(Result, TUtils.GetCompilerBackend().ExtraOptionFlag(Option));
     end;
   end;
 end;
 
-function TTestCompileCommand.Execute: Integer;
+function TTestCompileCommand.Execute: Int;
 var
   TestSourcePath, OutputDir: string;
   CompileCommand: string;
@@ -242,7 +240,7 @@ begin
       TUtils.LogInfo('Found ' + IntToStr(SourceFiles.Count) + ' test source file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputUnits.lst', SourceFiles);
     finally
-      SourceFiles.Free;
+      SourceFiles.Free();
     end;
 
     // Collect and write test include files list
@@ -252,7 +250,7 @@ begin
         TUtils.LogInfo('Found ' + IntToStr(IncludeFiles.Count) + ' test include file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputIncludeFiles.lst', IncludeFiles);
     finally
-      IncludeFiles.Free;
+      IncludeFiles.Free();
     end;
 
     LogFile := StatusDir + DirectorySeparator + 'compiler.log';
@@ -273,9 +271,9 @@ begin
   begin
     // Verbose mode: Show full FPC output to console
     TUtils.LogInfo('Build command: ' + CompileCommand);
-    WriteLn;
+    WriteLn();
     Result := TUtils.ExecuteProcess(CompileCommand, True);
-    WriteLn;
+    WriteLn();
     if Result = 0 then
       TUtils.LogInfo('Test compilation successful')
     else
@@ -296,9 +294,9 @@ begin
     begin
       // Fallback if status directory creation failed
       TUtils.LogInfo('Build command: ' + CompileCommand);
-      WriteLn;
+      WriteLn();
       Result := TUtils.ExecuteProcess(CompileCommand, True);
-      WriteLn;
+      WriteLn();
       if Result = 0 then
         TUtils.LogInfo('Test compilation successful')
       else
@@ -316,12 +314,12 @@ end;
 
 function TTestCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   try
     // test depends on: test-compile (which depends on compile)
     Result.Add(TTestCompileCommand.Create(Config, ProfileIds));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
@@ -338,7 +336,7 @@ begin
     Result := Result + ' ' + Option;
 end;
 
-function TTestCommand.Execute: Integer;
+function TTestCommand.Execute: Int;
 var
   OutputDir, TestExecutable, TestExecutableName: string;
   RunCommand: string;
@@ -350,8 +348,8 @@ begin
 
   // Build path to test executable
   OutputDir := TUtils.NormalizePath(Config.BuildConfig.OutputDirectory);
-  TestExecutableName := '.' + DirectorySeparator + 'TestRunner' + TUtils.GetPlatformExecutableSuffix;
-  TestExecutable := OutputDir + DirectorySeparator + 'TestRunner' + TUtils.GetPlatformExecutableSuffix;
+  TestExecutableName := '.' + DirectorySeparator + 'TestRunner' + TUtils.GetPlatformExecutableSuffix();
+  TestExecutable := OutputDir + DirectorySeparator + 'TestRunner' + TUtils.GetPlatformExecutableSuffix();
 
   // Check if test executable exists.
   // Absence means test-compile was skipped (no test source directory) — skip here too.
@@ -377,9 +375,9 @@ begin
   {$ENDIF}
 
   // Change to output directory so test fixtures are found via relative paths
-  OriginalDir := GetCurrentDir;
+  OriginalDir := TUtils.CurrentDir();
   try
-    ChDir(OutputDir);
+    SetCurrentDir(OutputDir);
   except
     TUtils.LogError('Failed to change to output directory: ' + OutputDir);
     Result := 1;
@@ -391,19 +389,19 @@ begin
     RunCommand := BuildTestRunnerCommand(TestExecutableName);
 
     TUtils.LogInfo('Execute command: ' + RunCommand);
-    WriteLn;
+    WriteLn();
 
     // Execute the test runner
     Result := TUtils.ExecuteProcess(RunCommand, True);
 
-    WriteLn;
+    WriteLn();
     if Result = 0 then
       TUtils.LogInfo('All tests passed')
     else
       TUtils.LogError('Tests failed with exit code: ' + IntToStr(Result));
   finally
     // Restore original directory
-    ChDir(OriginalDir);
+    SetCurrentDir(OriginalDir);
   end;
 end;
 

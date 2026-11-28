@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.Init;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -32,7 +30,7 @@ type
     function GenerateTestRunnerPas(const AProjectName: string): string;
     function GenerateLicenseFile(const ALicense: string): string;
     function CreateDirectoryStructure: Boolean;
-    function WriteProjectFiles(const AName, AVersion, AAuthor, ALicense, AProjectType: string): Integer;
+    function WriteProjectFiles(const AName, AVersion, AAuthor, ALicense, AProjectType: string): Int;
     // New methods for multi-module support
     function PromptYesNo(const APrompt: string; const ADefault: Boolean): Boolean;
     function PromptModuleType(const APrompt: string): string;
@@ -41,15 +39,15 @@ type
     function GenerateModuleProjectXML(const AName, AVersion, AAuthor, ALicense, AModuleType: string): string;
     function GenerateSampleLibraryUnit(const AModuleName: string): string;
     function CreateModuleDirectoryStructure(const AModulePath: string): Boolean;
-    function WriteAggregatorProject(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): Integer;
-    function CreateChildModule(const AModuleName, AVersion, AAuthor, ALicense, AModuleType: string): Integer;
-    function WriteModuleFiles(const AModulePath, AName, AVersion, AAuthor, ALicense, AModuleType: string): Integer;
-    function ExecuteSingleModuleInit: Integer;
-    function ExecuteMultiModuleInit: Integer;
+    function WriteAggregatorProject(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): Int;
+    function CreateChildModule(const AModuleName, AVersion, AAuthor, ALicense, AModuleType: string): Int;
+    function WriteModuleFiles(const AModulePath, AName, AVersion, AAuthor, ALicense, AModuleType: string): Int;
+    function ExecuteSingleModuleInit: Int;
+    function ExecuteMultiModuleInit: Int;
   protected
     function GetName: string; override;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
   end;
 
 implementation
@@ -71,7 +69,7 @@ begin
     Write(' [', ADefault, ']');
   Write(': ');
 
-  ReadLn(Result);
+  Result := TUtils.ReadConsoleLine();
   Result := Trim(Result);
 
   if Result = '' then
@@ -81,7 +79,7 @@ end;
 function TInitCommand.GetDefaultProjectName: string;
 begin
   // Use current directory name as default
-  Result := ExtractFileName(GetCurrentDir);
+  Result := ExtractFileName(TUtils.CurrentDir());
   if Result = '' then
     Result := 'MyProject';
 end;
@@ -101,7 +99,7 @@ var
   ExeName: string;
 begin
   // Generate lowercase executable name from project name
-  ExeName := LowerCase(StringReplace(AName, ' ', '', [rfReplaceAll]));
+  ExeName := LowerCase(ReplaceAll(AName, ' ', ''));
 
   Result := '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
             '<project>' + LineEnding +
@@ -113,7 +111,7 @@ begin
             '  <build>' + LineEnding;
 
   // Add project type
-  if AnsiLowerCase(AProjectType) = 'library' then
+  if LowerCase(AProjectType) = 'library' then
   begin
     Result := Result +
             '    <projectType>library</projectType>' + LineEnding +
@@ -163,7 +161,7 @@ begin
             '{$mode objfpc}{$H+}' + LineEnding +
             '' + LineEnding +
             'uses' + LineEnding +
-            '  Classes, SysUtils, fpcunit, testregistry, consoletestrunner;' + LineEnding +
+            '  Classes, SysUtils, blaise.testing, blaise.testing.runner.text;' + LineEnding +
             '' + LineEnding +
             'type' + LineEnding +
             '  { Sample test case - replace with your actual tests }' + LineEnding +
@@ -196,9 +194,9 @@ function TInitCommand.GenerateLicenseFile(const ALicense: string): string;
 var
   Year: string;
 begin
-  Year := FormatDateTime('yyyy', Now);
+  Year := TUtils.CurrentYear();
 
-  case AnsiUpperCase(ALicense) of
+  case UpperCase(ALicense) of
     'MIT':
       Result := 'MIT License' + LineEnding +
                 '' + LineEnding +
@@ -344,7 +342,7 @@ end;
 { GeneratePomProjectXML - Generates aggregator project.xml with <packaging>pom</packaging> }
 function TInitCommand.GeneratePomProjectXML(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): string;
 var
-  I: Integer;
+  I: Int;
   ModuleName: string;
 begin
   Result := '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
@@ -377,7 +375,7 @@ function TInitCommand.GenerateModuleProjectXML(const AName, AVersion, AAuthor, A
 var
   ExeName: string;
 begin
-  ExeName := LowerCase(StringReplace(AName, ' ', '', [rfReplaceAll]));
+  ExeName := LowerCase(ReplaceAll(AName, ' ', ''));
 
   Result := '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
             '<project>' + LineEnding +
@@ -388,7 +386,7 @@ begin
             '' + LineEnding +
             '  <build>' + LineEnding;
 
-  if AnsiLowerCase(AModuleType) = 'library' then
+  if LowerCase(AModuleType) = 'library' then
   begin
     Result := Result +
             '    <packaging>library</packaging>' + LineEnding +
@@ -421,7 +419,7 @@ var
   SampleUnitName: string;
 begin
   // Convert module name to unit name (replace hyphens with dots, capitalize)
-  SampleUnitName := StringReplace(AModuleName, '-', '.', [rfReplaceAll]);
+  SampleUnitName := ReplaceAll(AModuleName, '-', '.');
   SampleUnitName := SampleUnitName + '.Utils';
 
   Result := 'unit ' + SampleUnitName + ';' + LineEnding +
@@ -468,10 +466,9 @@ begin
 end;
 
 { WriteAggregatorProject - Writes aggregator project.xml and LICENSE }
-function TInitCommand.WriteAggregatorProject(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): Integer;
+function TInitCommand.WriteAggregatorProject(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): Int;
 var
   ProjectXML, LicenseText: string;
-  F: TextFile;
 begin
   Result := 0;
 
@@ -481,10 +478,7 @@ begin
 
   // Write project.xml
   try
-    AssignFile(F, 'project.xml');
-    Rewrite(F);
-    Write(F, ProjectXML);
-    CloseFile(F);
+    WriteFile('project.xml', ProjectXML);
     TUtils.LogInfo('Created: project.xml (aggregator)');
   except
     on E: Exception do
@@ -497,10 +491,7 @@ begin
 
   // Write LICENSE
   try
-    AssignFile(F, 'LICENSE');
-    Rewrite(F);
-    Write(F, LicenseText);
-    CloseFile(F);
+    WriteFile('LICENSE', LicenseText);
     TUtils.LogInfo('Created: LICENSE');
   except
     on E: Exception do
@@ -513,7 +504,7 @@ begin
 end;
 
 { CreateChildModule - Creates a single child module with all files }
-function TInitCommand.CreateChildModule(const AModuleName, AVersion, AAuthor, ALicense, AModuleType: string): Integer;
+function TInitCommand.CreateChildModule(const AModuleName, AVersion, AAuthor, ALicense, AModuleType: string): Int;
 var
   ModulePath: string;
 begin
@@ -540,10 +531,9 @@ begin
 end;
 
 { WriteModuleFiles - Writes all files for a module (project.xml, Main.pas, etc) }
-function TInitCommand.WriteModuleFiles(const AModulePath, AName, AVersion, AAuthor, ALicense, AModuleType: string): Integer;
+function TInitCommand.WriteModuleFiles(const AModulePath, AName, AVersion, AAuthor, ALicense, AModuleType: string): Int;
 var
   ProjectXML, MainPas, TestRunnerPas: string;
-  F: TextFile;
   ProjectXMLPath, SourceFilePath, TestRunnerPath: string;
 begin
   Result := 0;
@@ -555,10 +545,7 @@ begin
   // Write module's project.xml
   ProjectXMLPath := AModulePath + DirectorySeparator + 'project.xml';
   try
-    AssignFile(F, ProjectXMLPath);
-    Rewrite(F);
-    Write(F, ProjectXML);
-    CloseFile(F);
+    WriteFile(ProjectXMLPath, ProjectXML);
     TUtils.LogInfo('Created: ' + ProjectXMLPath);
   except
     on E: Exception do
@@ -570,16 +557,13 @@ begin
   end;
 
   // Write Main.pas only for application modules
-  if AnsiLowerCase(AModuleType) = 'application' then
+  if LowerCase(AModuleType) = 'application' then
   begin
     MainPas := GenerateMainPas(AName);
     SourceFilePath := AModulePath + DirectorySeparator + 'src' + DirectorySeparator +
                    'main' + DirectorySeparator + 'pascal' + DirectorySeparator + 'Main.pas';
     try
-      AssignFile(F, SourceFilePath);
-      Rewrite(F);
-      Write(F, MainPas);
-      CloseFile(F);
+      WriteFile(SourceFilePath, MainPas);
       TUtils.LogInfo('Created: ' + SourceFilePath);
     except
       on E: Exception do
@@ -595,12 +579,9 @@ begin
     // Write sample unit for library modules
     SourceFilePath := AModulePath + DirectorySeparator + 'src' + DirectorySeparator +
                    'main' + DirectorySeparator + 'pascal' + DirectorySeparator +
-                   StringReplace(AName, '-', '.', [rfReplaceAll]) + '.Utils.pas';
+                   ReplaceAll(AName, '-', '.') + '.Utils.pas';
     try
-      AssignFile(F, SourceFilePath);
-      Rewrite(F);
-      Write(F, GenerateSampleLibraryUnit(AName));
-      CloseFile(F);
+      WriteFile(SourceFilePath, GenerateSampleLibraryUnit(AName));
       TUtils.LogInfo('Created: ' + SourceFilePath);
     except
       on E: Exception do
@@ -616,10 +597,7 @@ begin
   TestRunnerPath := AModulePath + DirectorySeparator + 'src' + DirectorySeparator +
                     'test' + DirectorySeparator + 'pascal' + DirectorySeparator + 'TestRunner.pas';
   try
-    AssignFile(F, TestRunnerPath);
-    Rewrite(F);
-    Write(F, TestRunnerPas);
-    CloseFile(F);
+    WriteFile(TestRunnerPath, TestRunnerPas);
     TUtils.LogInfo('Created: ' + TestRunnerPath);
   except
     on E: Exception do
@@ -632,7 +610,7 @@ begin
 end;
 
 { ExecuteSingleModuleInit - Original single-module initialization }
-function TInitCommand.ExecuteSingleModuleInit: Integer;
+function TInitCommand.ExecuteSingleModuleInit: Int;
 var
   ProjectName, Version, Author, License, ProjectType: string;
   IsLibrary: Boolean;
@@ -641,16 +619,16 @@ begin
 
   // Interactive prompts
   ProjectType := PromptUser('Project type (application/library)', 'application');
-  ProjectName := PromptUser('Project name', GetDefaultProjectName);
+  ProjectName := PromptUser('Project name', GetDefaultProjectName());
   Version := PromptUser('Version', '1.0.0');
-  Author := PromptUser('Author', GetDefaultAuthor);
+  Author := PromptUser('Author', GetDefaultAuthor());
   License := PromptUser('License (MIT/BSD-3-Clause/GPL-3.0/Apache-2.0/Proprietary)', 'BSD-3-Clause');
 
-  WriteLn;
+  WriteLn();
   TUtils.LogInfo('Creating project structure...');
 
   // Create directories
-  if not CreateDirectoryStructure then
+  if not CreateDirectoryStructure() then
   begin
     Result := 1;
     Exit;
@@ -661,11 +639,11 @@ begin
 
   if Result = 0 then
   begin
-    IsLibrary := AnsiLowerCase(ProjectType) = 'library';
+    IsLibrary := LowerCase(ProjectType) = 'library';
 
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Project initialized successfully!');
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Next steps:');
 
     if IsLibrary then
@@ -681,7 +659,7 @@ begin
       TUtils.LogInfo('  1. Edit src/main/pascal/Main.pas');
       TUtils.LogInfo('  2. Add your tests to src/test/pascal/TestRunner.pas');
       TUtils.LogInfo('  3. Run: pasbuild compile');
-      TUtils.LogInfo('  4. Run: ./target/' + LowerCase(StringReplace(ProjectName, ' ', '', [rfReplaceAll])) + TUtils.GetPlatformExecutableSuffix);
+      TUtils.LogInfo('  4. Run: ./target/' + LowerCase(ReplaceAll(ProjectName, ' ', '')) + TUtils.GetPlatformExecutableSuffix());
       TUtils.LogInfo('  5. Run: pasbuild test');
     end;
   end
@@ -690,27 +668,27 @@ begin
 end;
 
 { ExecuteMultiModuleInit - Multi-module initialization }
-function TInitCommand.ExecuteMultiModuleInit: Integer;
+function TInitCommand.ExecuteMultiModuleInit: Int;
 var
   AggregatorName, Version, Author, License, ModuleName, ModuleType: string;
   ModuleNames: TStringList;
   ModuleTypes: TStringList;
-  I: Integer;
+  I: Int;
 begin
   Result := 0;
 
   // Prompt for aggregator metadata
-  AggregatorName := PromptUser('Aggregator project name', GetDefaultProjectName);
+  AggregatorName := PromptUser('Aggregator project name', GetDefaultProjectName());
   Version := PromptUser('Version', '1.0.0');
-  Author := PromptUser('Author', GetDefaultAuthor);
+  Author := PromptUser('Author', GetDefaultAuthor());
   License := PromptUser('License (MIT/BSD-3-Clause/GPL-3.0/Apache-2.0/Proprietary)', 'MIT');
 
-  WriteLn;
+  WriteLn();
   TUtils.LogInfo('Configure child modules...');
-  WriteLn;
+  WriteLn();
 
-  ModuleNames := TStringList.Create;
-  ModuleTypes := TStringList.Create;
+  ModuleNames := TStringList.Create();
+  ModuleTypes := TStringList.Create();
   try
     // Collect module information
     repeat
@@ -747,7 +725,7 @@ begin
       Exit;
     end;
 
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Creating multi-module project structure...');
 
     // Create root aggregator project.xml and LICENSE
@@ -767,14 +745,14 @@ begin
     end;
 
     // Success summary
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Multi-module project initialized successfully!');
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Project structure:');
     TUtils.LogInfo('  project.xml (aggregator)');
     for I := 0 to ModuleNames.Count - 1 do
       TUtils.LogInfo('  ' + ModuleNames[I] + '/');
-    WriteLn;
+    WriteLn();
     TUtils.LogInfo('Next steps:');
     TUtils.LogInfo('  1. Add source code to each module''s src/main/pascal/');
     TUtils.LogInfo('  2. Configure module dependencies in project.xml files if needed');
@@ -783,20 +761,19 @@ begin
     TUtils.LogInfo('  4. Run: pasbuild reactor test');
 
   finally
-    ModuleNames.Free;
-    ModuleTypes.Free;
+    ModuleNames.Free();
+    ModuleTypes.Free();
   end;
 end;
 
-function TInitCommand.WriteProjectFiles(const AName, AVersion, AAuthor, ALicense, AProjectType: string): Integer;
+function TInitCommand.WriteProjectFiles(const AName, AVersion, AAuthor, ALicense, AProjectType: string): Int;
 var
   ProjectXML, MainPas, TestRunnerPas, LicenseText: string;
-  F: TextFile;
   MainPasPath, TestRunnerPath: string;
   IsLibrary: Boolean;
 begin
   Result := 0;
-  IsLibrary := AnsiLowerCase(AProjectType) = 'library';
+  IsLibrary := LowerCase(AProjectType) = 'library';
 
   // Generate content
   ProjectXML := GenerateProjectXML(AName, AVersion, AAuthor, ALicense, AProjectType);
@@ -805,10 +782,7 @@ begin
 
   // Write project.xml
   try
-    AssignFile(F, 'project.xml');
-    Rewrite(F);
-    Write(F, ProjectXML);
-    CloseFile(F);
+    WriteFile('project.xml', ProjectXML);
     TUtils.LogInfo('Created: project.xml');
   except
     on E: Exception do
@@ -826,10 +800,7 @@ begin
     MainPasPath := 'src' + DirectorySeparator + 'main' + DirectorySeparator +
                    'pascal' + DirectorySeparator + 'Main.pas';
     try
-      AssignFile(F, MainPasPath);
-      Rewrite(F);
-      Write(F, MainPas);
-      CloseFile(F);
+      WriteFile(MainPasPath, MainPas);
       TUtils.LogInfo('Created: ' + MainPasPath);
     except
       on E: Exception do
@@ -843,10 +814,7 @@ begin
 
   // Write LICENSE
   try
-    AssignFile(F, 'LICENSE');
-    Rewrite(F);
-    Write(F, LicenseText);
-    CloseFile(F);
+    WriteFile('LICENSE', LicenseText);
     TUtils.LogInfo('Created: LICENSE');
   except
     on E: Exception do
@@ -861,10 +829,7 @@ begin
   TestRunnerPath := 'src' + DirectorySeparator + 'test' + DirectorySeparator +
                     'pascal' + DirectorySeparator + 'TestRunner.pas';
   try
-    AssignFile(F, TestRunnerPath);
-    Rewrite(F);
-    Write(F, TestRunnerPas);
-    CloseFile(F);
+    WriteFile(TestRunnerPath, TestRunnerPas);
     TUtils.LogInfo('Created: ' + TestRunnerPath);
   except
     on E: Exception do
@@ -876,14 +841,14 @@ begin
   end;
 end;
 
-function TInitCommand.Execute: Integer;
+function TInitCommand.Execute: Int;
 var
   ProjectStructure: string;
 begin
   Result := 0;
 
   TUtils.LogInfo('Initializing new PasBuild project...');
-  WriteLn;
+  WriteLn();
 
   // Check if already initialized
   if FileExists('project.xml') then
@@ -896,13 +861,13 @@ begin
   // Ask about project structure (single or multi-module)
   ProjectStructure := LowerCase(PromptUser('Project structure (single/multi)', 'single'));
 
-  WriteLn;
+  WriteLn();
 
   // Route to appropriate initialization method
   if (ProjectStructure = 'multi') or (ProjectStructure = 'multi-module') then
-    Result := ExecuteMultiModuleInit
+    Result := ExecuteMultiModuleInit()
   else
-    Result := ExecuteSingleModuleInit;
+    Result := ExecuteSingleModuleInit();
 end;
 
 end.

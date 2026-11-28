@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.AggregatedSourcePackage;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Zipper,
+  Classes, SysUtils, Generics.Collections, IO.Files,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Utils;
@@ -28,15 +26,15 @@ type
     FSelectedModule: string;
     function GetArchiveFileName: string;
     function FindFileWithVariants(const ABaseName: string): string;
-    procedure AddDirectoryToZip(AZip: TZipper; const ASourceDir, AArchivePrefix: string);
-    procedure AddModuleToArchive(AZip: TZipper; AModule: TModuleInfo; const AArchivePrefix: string);
-    function CreateAggregatedSourceArchive(const AArchiveName: string): Integer;
+    procedure AddDirectoryToZip(AZip: TZipBuilder; const ASourceDir, AArchivePrefix: string);
+    procedure AddModuleToArchive(AZip: TZipBuilder; AModule: TModuleInfo; const AArchivePrefix: string);
+    function CreateAggregatedSourceArchive(const AArchiveName: string): Int;
   protected
     function GetName: string; override;
   public
     constructor Create(AConfig: TProjectConfig; AProfileIds: TStringList;
       ARegistry: TModuleRegistry; const ASelectedModule: string = ''); reintroduce;
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -60,14 +58,13 @@ end;
 function TAggregatedSourcePackageCommand.GetDependencies: TBuildCommandList;
 begin
   // Aggregated source package has no build dependencies
-  Result := TBuildCommandList.Create;
-  Result.FreeObjects := False;
+  Result := TBuildCommandList.Create();
 end;
 
 function TAggregatedSourcePackageCommand.GetArchiveFileName: string;
 var
   BaseName, OutputDir, Version: string;
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
 begin
   if FSelectedModule <> '' then
@@ -121,56 +118,47 @@ begin
   end;
 end;
 
-procedure TAggregatedSourcePackageCommand.AddDirectoryToZip(AZip: TZipper; const ASourceDir, AArchivePrefix: string);
+procedure TAggregatedSourcePackageCommand.AddDirectoryToZip(AZip: TZipBuilder; const ASourceDir, AArchivePrefix: string);
 var
-  SearchRec: TSearchRec;
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
   SourcePath, ArchivePath: string;
 begin
-  if FindFirst(ASourceDir + DirectorySeparator + '*', faAnyFile, SearchRec) = 0 then
+  try
+    Entries := ListDirectory(ASourceDir);
+  except
+    Exit;
+  end;
+  for E in Entries do
   begin
-    try
-      repeat
-        // Skip . and ..
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
+    // Never bundle build output or VCS/IDE metadata. This matters when
+    // a module uses <sourceDirectory>.</sourceDirectory>, where the
+    // scan root is the module directory itself and would otherwise pull
+    // in target/ (including any previously built source archive), .git,
+    // and editor state.
+    if (E.Name = 'target') or (E.Name = '.git') or (E.Name = '.hg') or
+       (E.Name = '.svn') or (E.Name = '.ide') then
+      Continue;
 
-        // Never bundle build output or VCS/IDE metadata. This matters when
-        // a module uses <sourceDirectory>.</sourceDirectory>, where the
-        // scan root is the module directory itself and would otherwise pull
-        // in target/ (including any previously built source archive), .git,
-        // and editor state.
-        if (SearchRec.Name = 'target') or (SearchRec.Name = '.git') or
-           (SearchRec.Name = '.hg') or (SearchRec.Name = '.svn') or
-           (SearchRec.Name = '.ide') then
-          Continue;
+    // project.xml is added explicitly by AddModuleToArchive; skip it here
+    // so a module-root scan (<sourceDirectory>.) does not duplicate it.
+    if E.Name = 'project.xml' then
+      Continue;
 
-        // project.xml is added explicitly by AddModuleToArchive; skip it here
-        // so a module-root scan (<sourceDirectory>.) does not duplicate it.
-        if SearchRec.Name = 'project.xml' then
-          Continue;
+    SourcePath := ASourceDir + DirectorySeparator + E.Name;
+    ArchivePath := AArchivePrefix + E.Name;
 
-        SourcePath := ASourceDir + DirectorySeparator + SearchRec.Name;
-        ArchivePath := AArchivePrefix + SearchRec.Name;
-
-        if (SearchRec.Attr and faDirectory) <> 0 then
-        begin
-          // Recursively add subdirectory
-          AddDirectoryToZip(AZip, SourcePath, ArchivePath + DirectorySeparator);
-        end
-        else
-        begin
-          // Add file
-          TUtils.LogInfo('Adding to archive: ' + SourcePath);
-          AZip.Entries.AddFileEntry(SourcePath, ArchivePath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
+    if (E.Kind = fkDirectory) or ((E.Kind = fkSymlink) and (GetFileKind(SourcePath, True) = fkDirectory)) then
+      AddDirectoryToZip(AZip, SourcePath, ArchivePath + DirectorySeparator)
+    else
+    begin
+      TUtils.LogInfo('Adding to archive: ' + SourcePath);
+      AZip.Add(SourcePath, ArchivePath);
     end;
   end;
 end;
 
-procedure TAggregatedSourcePackageCommand.AddModuleToArchive(AZip: TZipper; AModule: TModuleInfo; const AArchivePrefix: string);
+procedure TAggregatedSourcePackageCommand.AddModuleToArchive(AZip: TZipBuilder; AModule: TModuleInfo; const AArchivePrefix: string);
 var
   ProjectXmlPath, SrcDir, SrcDirPath, SrcArchivePrefix, ModulePrefix, LicenseFile, ReadmeFile: string;
 begin
@@ -182,7 +170,7 @@ begin
   if FileExists(ProjectXmlPath) then
   begin
     TUtils.LogInfo('Adding module config: ' + ProjectXmlPath);
-    AZip.Entries.AddFileEntry(ProjectXmlPath, ModulePrefix + 'project.xml');
+    AZip.Add(ProjectXmlPath, ModulePrefix + 'project.xml');
   end
   else
     TUtils.LogWarning('Module project.xml not found: ' + ProjectXmlPath);
@@ -223,7 +211,7 @@ begin
   if LicenseFile <> '' then
   begin
     TUtils.LogInfo('Adding module license: ' + LicenseFile);
-    AZip.Entries.AddFileEntry(LicenseFile, ModulePrefix + ExtractFileName(LicenseFile));
+    AZip.Add(LicenseFile, ModulePrefix + ExtractFileName(LicenseFile));
   end;
 
   // Add module's README file (optional)
@@ -231,14 +219,14 @@ begin
   if ReadmeFile <> '' then
   begin
     TUtils.LogInfo('Adding module readme: ' + ReadmeFile);
-    AZip.Entries.AddFileEntry(ReadmeFile, ModulePrefix + ExtractFileName(ReadmeFile));
+    AZip.Add(ReadmeFile, ModulePrefix + ExtractFileName(ReadmeFile));
   end;
 end;
 
-function TAggregatedSourcePackageCommand.CreateAggregatedSourceArchive(const AArchiveName: string): Integer;
+function TAggregatedSourcePackageCommand.CreateAggregatedSourceArchive(const AArchiveName: string): Int;
 var
-  Zip: TZipper;
-  I: Integer;
+  Zip: TZipBuilder;
+  I: Int;
   Module: TModuleInfo;
   ArchivePrefix: string;
   ProjectXmlPath, LicenseFile, ReadmeFile: string;
@@ -248,16 +236,15 @@ begin
   // Archive prefix: <aggregator-name>-<version>/
   ArchivePrefix := Config.Name + '-' + Config.Version + DirectorySeparator;
 
-  Zip := TZipper.Create;
+  Zip := TZipBuilder.Create();
   try
-    Zip.FileName := AArchiveName;
 
     // Add aggregator's project.xml
     ProjectXmlPath := 'project.xml';
     if FileExists(ProjectXmlPath) then
     begin
       TUtils.LogInfo('Adding aggregator config: ' + ProjectXmlPath);
-      Zip.Entries.AddFileEntry(ProjectXmlPath, ArchivePrefix + ProjectXmlPath);
+      Zip.Add(ProjectXmlPath, ArchivePrefix + ProjectXmlPath);
     end
     else
     begin
@@ -274,7 +261,7 @@ begin
     if LicenseFile <> '' then
     begin
       TUtils.LogInfo('Adding aggregator license: ' + LicenseFile);
-      Zip.Entries.AddFileEntry(LicenseFile, ArchivePrefix + ExtractFileName(LicenseFile));
+      Zip.Add(LicenseFile, ArchivePrefix + ExtractFileName(LicenseFile));
     end
     else
       TUtils.LogInfo('Aggregator LICENSE/COPYING file not found, skipping');
@@ -284,7 +271,7 @@ begin
     if ReadmeFile <> '' then
     begin
       TUtils.LogInfo('Adding aggregator readme: ' + ReadmeFile);
-      Zip.Entries.AddFileEntry(ReadmeFile, ArchivePrefix + ExtractFileName(ReadmeFile));
+      Zip.Add(ReadmeFile, ArchivePrefix + ExtractFileName(ReadmeFile));
     end
     else
       TUtils.LogInfo('Aggregator README file not found, skipping');
@@ -309,22 +296,22 @@ begin
     end;
 
     // Create the archive
-    if Zip.Entries.Count = 0 then
+    if Zip.Count() = 0 then
     begin
       TUtils.LogError('No files to include in aggregated source archive');
       Result := 1;
       Exit;
     end;
 
-    Zip.ZipAllFiles;
+    Zip.WriteTo(AArchiveName);
     TUtils.LogInfo('Created aggregated source archive: ' + AArchiveName);
 
   finally
-    Zip.Free;
+    Zip.Free();
   end;
 end;
 
-function TAggregatedSourcePackageCommand.Execute: Integer;
+function TAggregatedSourcePackageCommand.Execute: Int;
 var
   ArchiveName: string;
   OutputDir: string;
@@ -337,7 +324,7 @@ begin
     TUtils.LogInfo('Creating aggregated source package for multi-module project...');
 
   // Derive archive name first; output directory follows from it
-  ArchiveName := GetArchiveFileName;
+  ArchiveName := GetArchiveFileName();
   OutputDir := ExtractFilePath(ArchiveName);
   if not ForceDirectories(OutputDir) then
   begin
@@ -350,7 +337,7 @@ begin
   if FileExists(ArchiveName) then
   begin
     TUtils.LogInfo('Removing existing archive: ' + ArchiveName);
-    if not DeleteFile(ArchiveName) then
+    if not TUtils.TryDeleteFile(ArchiveName) then
     begin
       TUtils.LogError('Failed to delete existing archive: ' + ArchiveName);
       Result := 1;

@@ -10,160 +10,293 @@
 
 unit PasBuild.Utils;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils, Process,
-  {$IFDEF UNIX}
-  BaseUnix,
-  {$ENDIF}
+  Classes, SysUtils, StrUtils, Generics.Collections, DateUtils,
+  IO.Files, IO.Process, Compression.Zip,
   PasBuild.Types,
   PasBuild.Compiler.Backend,
   PasBuild.Utils.Console;
 
 type
+  { Called with each piece of a child process's output as it arrives. }
+  TOutputChunk = reference to procedure(const AChunk: string);
+
+  { The files of a zip archive, gathered first and written by WriteTo, as
+    FPC's TZipper did: an archive with no entries is never created.  Each
+    entry keeps its file's modification time (TUtils.ZipAddFile). }
+  TZipBuilder = class
+  private
+    FDiskPaths: TList<string>;
+    FArchiveNames: TList<string>;
+  public
+    constructor Create;
+    { Add the file ADiskPath as AArchiveName. }
+    procedure Add(const ADiskPath, AArchiveName: string);
+    function Count(): Int;
+    procedure WriteTo(const AArchivePath: string);
+  end;
+
   { Utility functions for file operations and process execution }
   TUtils = class
   private
-    class var FFPCExecutable: string;
-    class var FQuietMode: Boolean;
-    class var FBackend: TCompilerBackend;
+    static var FFPCExecutable: string;
+    static var FQuietMode: Boolean;
+    static var FBackend: TCompilerBackend;
   public
-    class property QuietMode: Boolean read FQuietMode write FQuietMode;
+    static property QuietMode: Boolean read FQuietMode write FQuietMode;
     { Compiler backend — set once at startup by PasBuild.pas via the factory. }
-    class procedure SetCompilerBackend(ABackend: TCompilerBackend);
-    class function GetCompilerBackend: TCompilerBackend;
+    static procedure SetCompilerBackend(ABackend: TCompilerBackend);
+    static function GetCompilerBackend(): TCompilerBackend;
     { Legacy accessors — delegate to the active backend. }
-    class procedure SetFPCExecutable(const APath: string);
-    class function GetFPCExecutable: string;
+    static procedure SetFPCExecutable(const APath: string);
+    static function GetFPCExecutable(): string;
     { Path normalization }
-    class function NormalizePath(const APath: string): string;
-    class function IsModuleRootRelativePath(const APath: string): Boolean;
+    static function NormalizePath(const APath: string): string;
+    static function IsModuleRootRelativePath(const APath: string): Boolean;
 
     { Directory and file operations }
-    class function VerifyDirectoryLayout(const AProjectRoot: string): Boolean;
-    class function VerifyDirectoryLayout(const AProjectRoot: string; const ASourceDirectory: string): Boolean;
-    class function ScanForUnitPaths(const ABaseDir: string): TStringList;
-    class function ScanForIncludePaths(const ABaseDir: string): TStringList;
-    class function ScanForUnitPathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
-    class function ScanForIncludePathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
-    class function DirectoryContainsIncludeFiles(const ADirectory: string): Boolean;
+    static function VerifyDirectoryLayout(const AProjectRoot: string): Boolean; overload;
+    static function VerifyDirectoryLayout(const AProjectRoot: string; const ASourceDirectory: string): Boolean; overload;
+    static function ScanForUnitPaths(const ABaseDir: string): TStringList;
+    static function ScanForIncludePaths(const ABaseDir: string): TStringList;
+    static function ScanForUnitPathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
+    static function ScanForIncludePathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
+    static function DirectoryContainsIncludeFiles(const ADirectory: string): Boolean;
 
     { Condition evaluation }
-    class function IsConditionMet(const ACondition: string; AActiveDefines: TStringList): Boolean;
+    static function IsConditionMet(const ACondition: string; AActiveDefines: TStringList): Boolean;
 
-    { Process execution }
-    class function ExecuteProcess(const ACommand: string; AShowOutput: Boolean): Integer;
-    class function ExecuteProcessWithCapture(const ACommand: string; out AOutput: string): Integer;
-    class function ExecuteProcessWithLog(const ACommand: string; const ALogFile: string; AShowErrors: Boolean): Integer;
+    { Process execution.  A command string runs through the shell (/bin/sh -c,
+      or cmd.exe /c on Windows); standard output and error are read as they
+      arrive, together. }
+    static function ExecuteProcess(const ACommand: string; AShowOutput: Boolean): Int;
+    static function ExecuteProcessWithCapture(const ACommand: string; out AOutput: string): Int;
+    static function ExecuteProcessWithLog(const ACommand: string; const ALogFile: string; AShowErrors: Boolean): Int;
     { Run an executable with an argument array in a given working directory,
       capturing combined stdout/stderr. No shell is involved, so arguments
       and paths need no quoting and cannot be used for command injection.
       AExtraEnv ('NAME=value' entries) overrides/extends the inherited
       environment. }
-    class function ExecuteProcessInDirWithCapture(const AExecutable: string;
+    static function ExecuteProcessInDirWithCapture(const AExecutable: string;
       const AArgs: array of string; const AWorkDir: string;
-      out AOutput: string; AExtraEnv: TStringList = nil): Integer;
-    { Wait for AProcess to finish and return its exit code.  TProcess.ExitCode
-      is unreliable on Unix: it reports 0 for a child killed by a signal (a
-      crashing compiler), and 0 for any exit code once WaitOnExit has run
-      (WEXITSTATUS is applied twice).  This reaps the child through Running,
-      decodes the raw waitpid status itself and maps signal termination to
-      128+signal, the shell convention. }
-    class function ProcessExitCode(AProcess: TProcess): Integer;
+      out AOutput: string; AExtraEnv: TStringList = nil): Int;
+    { Run AExecutable with AArgs in AWorkDir ('' = the current one), handing
+      each piece of output (standard output and error) to AOnOutput, and
+      return its exit code (128 + the signal for a child a signal ended, as
+      a shell reports it).  AEnv: nil inherits the environment, else
+      'NAME=value' entries added to it.  Raises EProcessStartError when the
+      program cannot be started. }
+    static function RunProcess(const AExecutable: string; AArgs: TList<string>;
+      const AWorkDir: string; AEnv: TStringList; AOnOutput: TOutputChunk): Int;
+    { The program and arguments that run ACommand through the shell. }
+    static procedure ShellCommand(const ACommand: string; out AExecutable: string; AArgs: TList<string>);
     { The last ACount non-blank lines of AText; caller frees the list. }
-    class function TailLines(const AText: string; ACount: Integer): TStringList;
+    static function TailLines(const AText: string; ACount: Int): TStringList;
     { Absolute path of the running pasbuild binary (safe against relative
       argv[0] and a later working-directory change). }
-    class function GetSelfExePath: string;
+    static function GetSelfExePath(): string;
     { Absolute path for an argv[0] value: a bare name (no directory part,
       as when launched via PATH) is looked up in ASearchPath; anything
       else, or a name not found there, is expanded against the cwd. }
-    class function ResolveArgv0(const AArg0, ASearchPath: string): string;
+    static function ResolveArgv0(const AArg0, ASearchPath: string): string;
+    { AName looked up in the directories of ASearchPath (separated by
+      PathSeparator; on Windows NAME.exe is tried too); '' when absent. }
+    static function SearchPath(const AName, ASearchPath: string): string;
+    { APath relative to the directory ABaseDir (both absolute); APath itself
+      when it is not below ABaseDir. }
+    static function ExtractRelativePath(const ABaseDir, APath: string): string;
 
     { Package identifier validation — names/versions feed filesystem paths,
       registry URLs and subprocess arguments }
-    class function IsValidPackageName(const AName: string): Boolean;
-    class function IsValidPackageVersion(const AVersion: string): Boolean;
+    static function IsValidPackageName(const AName: string): Boolean;
+    static function IsValidPackageVersion(const AVersion: string): Boolean;
 
     { Numeric component-wise version comparison: negative when A < B,
       zero when equal, positive when A > B. Missing components count as 0,
       non-numeric suffixes are ignored. }
-    class function CompareVersions(const AVersionA, AVersionB: string): Integer;
+    static function CompareVersions(const AVersionA, AVersionB: string): Int;
 
     { Cross-process remote-resolve stack (comma-separated name:version
       entries carried in the PASBUILD_RESOLVE_STACK environment variable)
       used to detect dependency cycles across pasbuild subprocesses }
-    class function ResolveStackContains(const AStack, AEntry: string): Boolean;
-    class function AppendToResolveStack(const AStack, AEntry: string): string;
+    static function ResolveStackContains(const AStack, AEntry: string): Boolean;
+    static function AppendToResolveStack(const AStack, AEntry: string): string;
 
     { Compiler detection — delegate to the active backend. }
-    class function DetectCompilerVersion: string;
-    class function DetectCompilerName: string;
-    class function DetectTargetCPU: string;
-    class function DetectTargetOS: string;
-    class function GetTargetQuadruplet: string;
-    class function GetPackagePlatformSuffix: string;
-    class function IsCompilerAvailable: Boolean;
+    static function DetectCompilerVersion(): string;
+    static function DetectCompilerName(): string;
+    static function DetectTargetCPU(): string;
+    static function DetectTargetOS(): string;
+    static function GetTargetQuadruplet(): string;
+    static function GetPackagePlatformSuffix(): string;
+    static function IsCompilerAvailable(): Boolean;
 
     { Path utilities }
-    class function QuotePath(const APath: string): string;
+    static function QuotePath(const APath: string): string;
 
     { XML utilities }
-    class function XmlEscapeText(const AText: string): string;
+    static function XmlEscapeText(const AText: string): string;
 
     { Platform utilities }
-    class function GetPlatformExecutableSuffix: string;
+    static function GetPlatformExecutableSuffix(): string;
+
+    { The local date and time now: 'yyyy-mm-dd', 'hh:nn:ss',
+      'yyyy-mm-ddThh:nn:ss', the year; and the UTC time as
+      'yyyy-mm-ddThh:nn:ssZ'. }
+    static function LocalDateStamp(): string;
+    static function LocalTimeOfDay(): string;
+    static function LocalTimestamp(): string;
+    static function CurrentYear(): string;
+    static function UtcTimestamp(): string;
 
     { Logging helpers }
-    class procedure LogInfo(const AMessage: string);
-    class procedure LogError(const AMessage: string);
-    class procedure LogWarning(const AMessage: string);
-    class procedure LogTag(const ATag: String; const AMessage: String);
-    class procedure LogTag(const ATag: String; const AMessage: String; var LogTo: Text);
-    class procedure LogSeparator;
+    static procedure LogInfo(const AMessage: string);
+    static procedure LogError(const AMessage: string);
+    static procedure LogWarning(const AMessage: string);
+    static procedure LogTag(const ATag: string; const AMessage: string; AToStdErr: Boolean = False);
+    static procedure LogSeparator();
 
     { Cache directory helpers }
-    class function GetCacheRoot: string;
-    class function GetDownloadCacheDir: string;
-    class function GetBuildCacheDir: string;
-    class function EnsureCacheDir(const ASubDir: string): string;
+    static function GetCacheRoot(): string;
+    static function GetDownloadCacheDir(): string;
+    static function GetBuildCacheDir(): string;
+    static function EnsureCacheDir(const ASubDir: string): string;
 
     { Build status tracking }
-    class function CreateStatusDirectory(const AGoalName: string): string;
-    class function CollectSourceFiles(const ABaseDir: string): TStringList;
-    class function CollectIncludeFiles(const ABaseDir: string): TStringList;
-    class procedure WriteListFile(const AFilePath: string; AList: TStringList);
+    static function CreateStatusDirectory(const AGoalName: string): string;
+    static function CollectSourceFiles(const ABaseDir: string): TStringList;
+    static function CollectIncludeFiles(const ABaseDir: string): TStringList;
+    static procedure WriteListFile(const AFilePath: string; AList: TStringList);
+
+    { The current directory without a trailing separator (except for a
+      root), as FPC's GetCurrentDir gives it; Blaise's ends in one. }
+    static function CurrentDir(): string;
+
+    { A line read from standard input, without its line break; '' at end
+      of input.  (Blaise has no console ReadLn yet: docs/blaise-port.adoc.) }
+    static function ReadConsoleLine(): string;
+
+    { Delete the file APath; True when it is gone afterwards. }
+    static function TryDeleteFile(const APath: string): Boolean;
+
+    { The names in ADir of its sub-folders (AFolders) or of its other
+      entries, sorted; links count as what they point to.  Empty when
+      ADir cannot be read.  Caller owns the list. }
+    static function ListNames(const ADir: string; AFolders: Boolean): TStringList;
+
+    { Add the file ADiskPath to AZip as AArchiveName ('/' separators), with
+      the file's own modification time, so unchanged sources give a
+      byte-identical archive. }
+    static procedure ZipAddFile(AZip: TZipWriter; const AArchiveName, ADiskPath: string);
   end;
 
 implementation
 
-{ Forward declaration for recursive helper }
-procedure RecursiveScanDirs(const ADir: string; AList: TStringList); forward;
+{ The entries of ADir that are folders (following links), skipping '.',
+  '..', version-control folders and names starting with 'backup'. }
+function ScanSubDirs(const ADir: string): TStringList;
+var
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
+  Path: string;
+begin
+  Result := TStringList.Create();
+  try
+    Entries := ListDirectory(ADir);
+  except
+    Exit;
+  end;
+  for E in Entries do
+  begin
+    if (E.Name = '.') or (E.Name = '..') or (E.Name = '.git') or (E.Name = '.svn') or
+       StartsStr('backup', E.Name) then
+      Continue;
+    Path := IncludeTrailingPathDelimiter(ADir) + E.Name;
+    if (E.Kind = fkDirectory) or ((E.Kind = fkSymlink) and (GetFileKind(Path, True) = fkDirectory)) then
+      Result.Add(Path);
+  end;
+end;
+
+{ The regular files of ADir (following links) whose lower-cased name ends
+  with one of AExtensions. }
+procedure AddFilesWithExtensions(const ADir: string; const AExtensions: array of string; AList: TStringList);
+var
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
+  Path, Lower, Ext: string;
+begin
+  try
+    Entries := ListDirectory(ADir);
+  except
+    Exit;
+  end;
+  for E in Entries do
+  begin
+    Path := IncludeTrailingPathDelimiter(ADir) + E.Name;
+    if (E.Kind = fkDirectory) or ((E.Kind = fkSymlink) and (GetFileKind(Path, True) <> fkFile)) then
+      Continue;
+    Lower := LowerCase(E.Name);
+    for Ext in AExtensions do
+      if EndsStr(Ext, Lower) then
+      begin
+        AList.Add(Path);
+        Break;
+      end;
+  end;
+end;
+
+procedure RecursiveScanDirs(const ADir: string; AList: TStringList);
+var
+  Subs: TStringList;
+  I: Int;
+begin
+  Subs := ScanSubDirs(ADir);
+  for I := 0 to Subs.Count - 1 do
+  begin
+    AList.Add(Subs[I]);
+    RecursiveScanDirs(Subs[I], AList);
+  end;
+end;
+
+function IsAlnumByte(B: Int): Boolean;
+begin
+  Result := ((B >= Ord('a')) and (B <= Ord('z'))) or ((B >= Ord('A')) and (B <= Ord('Z'))) or
+    ((B >= Ord('0')) and (B <= Ord('9')));
+end;
+
+function IsDigitByte(B: Int): Boolean;
+begin
+  Result := (B >= Ord('0')) and (B <= Ord('9'));
+end;
+
+{ A path with '/' for every separator, for prefix comparisons. }
+function ForwardSlashes(const APath: string): string;
+begin
+  Result := ReplaceAll(APath, '\', '/');
+end;
 
 { TUtils }
 
-class procedure TUtils.SetCompilerBackend(ABackend: TCompilerBackend);
+static procedure TUtils.SetCompilerBackend(ABackend: TCompilerBackend);
 begin
-  FreeAndNil(FBackend);
   FBackend := ABackend;
 end;
 
-class function TUtils.GetCompilerBackend: TCompilerBackend;
+static function TUtils.GetCompilerBackend(): TCompilerBackend;
 begin
   if FBackend = nil then
     raise Exception.Create('No compiler backend configured');
   Result := FBackend;
 end;
 
-class procedure TUtils.SetFPCExecutable(const APath: string);
+static procedure TUtils.SetFPCExecutable(const APath: string);
 begin
   FFPCExecutable := APath;
 end;
 
-class function TUtils.GetFPCExecutable: string;
+static function TUtils.GetFPCExecutable(): string;
 begin
   if FBackend <> nil then
     Result := FBackend.Executable
@@ -173,444 +306,323 @@ begin
     Result := 'fpc';
 end;
 
-class function TUtils.NormalizePath(const APath: string): string;
-var
-  I: Integer;
+static function TUtils.NormalizePath(const APath: string): string;
 begin
-  Result := APath;
-
-  // Convert forward slashes to platform-specific directory separator
-  // This allows project.xml to always use / (Maven convention)
-  // while working correctly on Windows (\) and Unix (/)
-  for I := 1 to Length(Result) do
-  begin
-    if Result[I] = '/' then
-      Result[I] := DirectorySeparator;
-  end;
+  // project.xml always uses / (Maven convention); convert to the platform's
+  // directory separator
+  Result := ReplaceAll(APath, '/', DirectorySeparator);
 end;
 
-class function TUtils.IsModuleRootRelativePath(const APath: string): Boolean;
+static function TUtils.IsModuleRootRelativePath(const APath: string): Boolean;
 begin
   // Paths starting with ../ or ./ are relative to the module root (the directory
-  // containing project.xml), not to the source directory. This convention mirrors
-  // how shells interpret relative paths: anything escaping the current tree via
-  // ../ cannot logically be inside <sourceDirectory>.
-  // Note: project.xml always uses / (Maven convention), so we check / only here;
-  // NormalizePath is applied after this check to convert to platform separators.
-  Result := ((Length(APath) >= 3) and (Copy(APath, 1, 3) = '../'))
-         or ((Length(APath) >= 2) and (Copy(APath, 1, 2) = './'));
+  // containing project.xml), not to the source directory.
+  Result := StartsStr('../', APath) or StartsStr('./', APath);
 end;
 
-class function TUtils.VerifyDirectoryLayout(const AProjectRoot: string): Boolean;
+static function TUtils.VerifyDirectoryLayout(const AProjectRoot: string): Boolean;
 begin
   Result := VerifyDirectoryLayout(AProjectRoot, 'src/main/pascal');
 end;
 
-class function TUtils.VerifyDirectoryLayout(const AProjectRoot: string; const ASourceDirectory: string): Boolean;
+static function TUtils.VerifyDirectoryLayout(const AProjectRoot: string; const ASourceDirectory: string): Boolean;
 var
   SourceDir: string;
 begin
   Result := False;
-
-  // Check if source directory exists
-  // Use normalized paths for cross-platform compatibility
-  SourceDir := IncludeTrailingPathDelimiter(AProjectRoot) +
-               NormalizePath(ASourceDirectory);
-
+  SourceDir := IncludeTrailingPathDelimiter(AProjectRoot) + NormalizePath(ASourceDirectory);
   if not DirectoryExists(SourceDir) then
   begin
     LogError('Source directory not found: ' + ASourceDirectory + '/');
     Exit;
   end;
-
   Result := True;
 end;
 
-class function TUtils.ScanForUnitPaths(const ABaseDir: string): TStringList;
-var
-  SearchRec: TSearchRec;
-  BasePath, SubDir: string;
+static function TUtils.ScanForUnitPaths(const ABaseDir: string): TStringList;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
-
-  BasePath := IncludeTrailingPathDelimiter(ABaseDir);
-
-  // Find all subdirectories under ABaseDir
-  if FindFirst(BasePath + '*', faDirectory, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        // Skip . and .. and hidden directories
-        if (SearchRec.Name <> '.') and
-           (SearchRec.Name <> '..') and
-           (SearchRec.Name <> '.git') and
-           (SearchRec.Name <> '.svn') and
-           (not AnsiStartsStr('backup', SearchRec.Name)) and
-           ((SearchRec.Attr and faDirectory) = faDirectory) then
-        begin
-          SubDir := BasePath + SearchRec.Name;
-          Result.Add(SubDir);
-
-          // Recursively scan subdirectories
-          RecursiveScanDirs(SubDir, Result);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
+  RecursiveScanDirs(ExcludeTrailingPathDelimiter(ABaseDir), Result);
 end;
 
-class function TUtils.ScanForIncludePaths(const ABaseDir: string): TStringList;
+static function TUtils.ScanForIncludePaths(const ABaseDir: string): TStringList;
 var
   UnitPaths: TStringList;
-  Dir: string;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
-  // Check base directory for .inc files
   if DirectoryContainsIncludeFiles(ABaseDir) then
     Result.Add(ABaseDir);
 
-  // Check all subdirectories for .inc files
   UnitPaths := ScanForUnitPaths(ABaseDir);
-  try
-    for Dir in UnitPaths do
+  for I := 0 to UnitPaths.Count - 1 do
+    if DirectoryContainsIncludeFiles(UnitPaths[I]) then
+      Result.Add(UnitPaths[I]);
+end;
+
+static procedure TUtils.ShellCommand(const ACommand: string; out AExecutable: string; AArgs: TList<string>);
+begin
+  {$IFDEF WINDOWS}
+  AExecutable := 'cmd.exe';
+  AArgs.Add('/c');
+  {$ELSE}
+  AExecutable := '/bin/sh';
+  AArgs.Add('-c');
+  {$ENDIF}
+  AArgs.Add(ACommand);
+end;
+
+static function TUtils.RunProcess(const AExecutable: string; AArgs: TList<string>;
+  const AWorkDir: string; AEnv: TStringList; AOnOutput: TOutputChunk): Int;
+var
+  P: TSubprocess;
+  I, Eq: Int;
+  Output, Error: string;
+begin
+  P := TSubprocess.Create(AExecutable);
+  for I := 0 to AArgs.Count - 1 do
+    P.Args.Add(AArgs[I]);
+  if AWorkDir <> '' then
+    P.WorkingDirectory := AWorkDir;
+  if (AEnv <> nil) and (AEnv.Count > 0) then
+    for I := 0 to AEnv.Count - 1 do
     begin
-      if DirectoryContainsIncludeFiles(Dir) then
-        Result.Add(Dir);
+      Eq := Pos('=', AEnv[I]);
+      if Eq > 0 then
+        P.Environment[Copy(AEnv[I], 0, Eq)] := Copy(AEnv[I], Eq + 1, Length(AEnv[I]) - Eq - 1);
     end;
-  finally
-    UnitPaths.Free;
-  end;
-end;
-
-procedure RecursiveScanDirs(const ADir: string; AList: TStringList);
-var
-  SearchRec: TSearchRec;
-  DirPath, SubDir: string;
-begin
-  DirPath := IncludeTrailingPathDelimiter(ADir);
-
-  if FindFirst(DirPath + '*', faDirectory, SearchRec) = 0 then
+  P.Start();
+  P.CloseInput();
+  while P.Read(-1, Output, Error) do
   begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and
-           (SearchRec.Name <> '..') and
-           (SearchRec.Name <> '.git') and
-           (SearchRec.Name <> '.svn') and
-           (not AnsiStartsStr('backup', SearchRec.Name)) and
-           ((SearchRec.Attr and faDirectory) = faDirectory) then
-        begin
-          SubDir := DirPath + SearchRec.Name;
-          AList.Add(SubDir);
-          RecursiveScanDirs(SubDir, AList);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+    if (Output <> '') and Assigned(AOnOutput) then
+      AOnOutput(Output);
+    if (Error <> '') and Assigned(AOnOutput) then
+      AOnOutput(Error);
   end;
+  Result := P.WaitForExit();
 end;
 
-class function TUtils.ExecuteProcess(const ACommand: string; AShowOutput: Boolean): Integer;
+static function TUtils.ExecuteProcess(const ACommand: string; AShowOutput: Boolean): Int;
 var
-  AProcess: TProcess;
-  Buffer: array[0..4095] of Char;
-  BytesRead: Integer;
-  OutputLine: string;
+  Exe: string;
+  Args: TList<string>;
 begin
-  AProcess := TProcess.Create(nil);
+  Args := TList<string>.Create();
+  ShellCommand(ACommand, Exe, Args);
   try
-    {$IFDEF UNIX}
-    AProcess.Executable := '/bin/sh';
-    AProcess.Parameters.Add('-c');
-    AProcess.Parameters.Add(ACommand);
-    {$ELSE}
-    AProcess.Executable := 'cmd.exe';
-    AProcess.Parameters.Add('/c');
-    AProcess.Parameters.Add(ACommand);
-    {$ENDIF}
-    AProcess.Options := [poUsePipes, poStderrToOutPut];
-
-    try
-      AProcess.Execute;
-
-      // Read output in real-time if requested
-      if AShowOutput then
+    Result := RunProcess(Exe, Args, '', nil,
+      procedure(const AChunk: string)
       begin
-        while AProcess.Running or (AProcess.Output.NumBytesAvailable > 0) do
-        begin
-          if AProcess.Output.NumBytesAvailable > 0 then
-          begin
-            BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer) - 1);
-            if BytesRead > 0 then
-            begin
-              Buffer[BytesRead] := #0;
-              OutputLine := StrPas(Buffer);
-              Write(OutputLine);
-            end;
-          end
-          else
-            Sleep(10);
-        end;
-      end;
-
-      // ProcessExitCode also waits when output was not shown
-      Result := ProcessExitCode(AProcess);
-    except
-      on E: Exception do
-      begin
-        LogError('Failed to execute: ' + ACommand);
-        LogError('Error: ' + E.Message);
-        Result := 1;
-      end;
+        if AShowOutput then
+          Write(AChunk);
+      end);
+  except
+    on E: Exception do
+    begin
+      LogError('Failed to execute: ' + ACommand);
+      LogError('Error: ' + E.Message);
+      Result := 1;
     end;
-  finally
-    AProcess.Free;
   end;
 end;
 
-class function TUtils.ExecuteProcessWithCapture(const ACommand: string; out AOutput: string): Integer;
+static function TUtils.ExecuteProcessWithCapture(const ACommand: string; out AOutput: string): Int;
 var
-  AProcess: TProcess;
-  Buffer: array[0..4095] of Char;
-  BytesRead: Integer;
-  OutputStr: string;
+  Exe, Captured: string;
+  Args: TList<string>;
 begin
   AOutput := '';
-  AProcess := TProcess.Create(nil);
+  Captured := '';
+  Args := TList<string>.Create();
+  ShellCommand(ACommand, Exe, Args);
   try
-    {$IFDEF UNIX}
-    AProcess.Executable := '/bin/sh';
-    AProcess.Parameters.Add('-c');
-    AProcess.Parameters.Add(ACommand);
-    {$ELSE}
-    AProcess.Executable := 'cmd.exe';
-    AProcess.Parameters.Add('/c');
-    AProcess.Parameters.Add(ACommand);
-    {$ENDIF}
-    AProcess.Options := [poUsePipes, poStderrToOutPut];
-
-    try
-      AProcess.Execute;
-
-      // Drain output while the process is running. LoadFromStream and
-      // poWaitOnExit must NOT be used: the while-Running drain makes TProcess
-      // keep the raw waitpid status, which ProcessExitCode decodes.
-      OutputStr := '';
-      while AProcess.Running or (AProcess.Output.NumBytesAvailable > 0) do
+    Result := RunProcess(Exe, Args, '', nil,
+      procedure(const AChunk: string)
       begin
-        if AProcess.Output.NumBytesAvailable > 0 then
-        begin
-          BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer) - 1);
-          if BytesRead > 0 then
-          begin
-            Buffer[BytesRead] := #0;
-            OutputStr := OutputStr + StrPas(Buffer);
-          end;
-        end
-        else
-          Sleep(10);
-      end;
-      AOutput := OutputStr;
-      Result := ProcessExitCode(AProcess);
-    except
-      on E: Exception do
-      begin
-        LogError('Failed to execute: ' + ACommand);
-        LogError('Error: ' + E.Message);
-        Result := 1;
-      end;
+        Captured := Captured + AChunk;
+      end);
+    AOutput := Captured;
+  except
+    on E: Exception do
+    begin
+      LogError('Failed to execute: ' + ACommand);
+      LogError('Error: ' + E.Message);
+      Result := 1;
     end;
-  finally
-    AProcess.Free;
   end;
 end;
 
-class function TUtils.ExecuteProcessInDirWithCapture(const AExecutable: string;
+static function TUtils.ExecuteProcessInDirWithCapture(const AExecutable: string;
   const AArgs: array of string; const AWorkDir: string;
-  out AOutput: string; AExtraEnv: TStringList): Integer;
+  out AOutput: string; AExtraEnv: TStringList = nil): Int;
 var
-  AProcess: TProcess;
-  Buffer: array[0..4095] of Char;
-  BytesRead, I, J: Integer;
-  OutputStr, ExePath, EnvStr, VarName: string;
-  Keep: Boolean;
+  Args: TList<string>;
+  I: Int;
+  Captured: string;
 begin
   AOutput := '';
-
-  // TProcess does not search PATH for bare executable names on all
-  // platforms; resolve explicitly so 'pwd'-style names work uniformly
-  ExePath := AExecutable;
-  if ExtractFilePath(ExePath) = '' then
-  begin
-    ExePath := ExeSearch(AExecutable, GetEnvironmentVariable('PATH'));
-    if ExePath = '' then
-      ExePath := AExecutable;
-  end;
-
-  AProcess := TProcess.Create(nil);
+  Captured := '';
+  Args := TList<string>.Create();
+  for I := Low(AArgs) to High(AArgs) do
+    Args.Add(AArgs[I]);
   try
-    AProcess.Executable := ExePath;
-    for I := Low(AArgs) to High(AArgs) do
-      AProcess.Parameters.Add(AArgs[I]);
-    AProcess.CurrentDirectory := AWorkDir;
-    AProcess.Options := [poUsePipes, poStderrToOutPut];
-
-    if Assigned(AExtraEnv) and (AExtraEnv.Count > 0) then
+    Result := RunProcess(AExecutable, Args, AWorkDir, AExtraEnv,
+      procedure(const AChunk: string)
+      begin
+        Captured := Captured + AChunk;
+      end);
+    AOutput := Captured;
+  except
+    on E: Exception do
     begin
-      // Copy the inherited environment, dropping variables that the
-      // extras override (getenv returns the FIRST match, so appending
-      // a duplicate name would not take effect)
-      for I := 1 to GetEnvironmentVariableCount do
-      begin
-        EnvStr := GetEnvironmentString(I);
-        Keep := True;
-        for J := 0 to AExtraEnv.Count - 1 do
-        begin
-          VarName := Copy(AExtraEnv[J], 1, Pos('=', AExtraEnv[J]));
-          if (VarName <> '') and (Copy(EnvStr, 1, Length(VarName)) = VarName) then
-          begin
-            Keep := False;
-            Break;
-          end;
-        end;
-        if Keep then
-          AProcess.Environment.Add(EnvStr);
-      end;
-      for J := 0 to AExtraEnv.Count - 1 do
-        AProcess.Environment.Add(AExtraEnv[J]);
+      LogError('Failed to execute: ' + AExecutable);
+      LogError('Error: ' + E.Message);
+      Result := 1;
     end;
-
-    try
-      AProcess.Execute;
-
-      // Drain output while the process is running (see ProcessExitCode for
-      // why poWaitOnExit is avoided)
-      OutputStr := '';
-      while AProcess.Running or (AProcess.Output.NumBytesAvailable > 0) do
-      begin
-        if AProcess.Output.NumBytesAvailable > 0 then
-        begin
-          BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer) - 1);
-          if BytesRead > 0 then
-          begin
-            Buffer[BytesRead] := #0;
-            OutputStr := OutputStr + StrPas(Buffer);
-          end;
-        end
-        else
-          Sleep(10);
-      end;
-      AOutput := OutputStr;
-      Result := ProcessExitCode(AProcess);
-    except
-      on E: Exception do
-      begin
-        LogError('Failed to execute: ' + AExecutable);
-        LogError('Error: ' + E.Message);
-        Result := 1;
-      end;
-    end;
-  finally
-    AProcess.Free;
   end;
 end;
 
-class function TUtils.GetSelfExePath: string;
+static function TUtils.GetSelfExePath(): string;
 {$IFDEF LINUX}
 var
   LinkTarget: string;
+{$ENDIF}
 begin
-  LinkTarget := fpReadLink('/proc/self/exe');
+  {$IFDEF LINUX}
+  LinkTarget := '';
+  try
+    LinkTarget := ReadSymlink('/proc/self/exe');
+  except
+    LinkTarget := '';
+  end;
   if LinkTarget <> '' then
-    Result := LinkTarget
-  else
-    Result := ExpandFileName(ParamStr(0));
-end;
-{$ELSE}
-begin
-  { On macOS/BSD ParamStr(0) is the raw argv[0]: a bare name when the
-    binary was launched via PATH }
+    Exit(LinkTarget);
+  {$ENDIF}
+  { ParamStr(0) may be the raw argv[0]: a bare name when the binary was
+    launched via PATH }
   Result := ResolveArgv0(ParamStr(0), GetEnvironmentVariable('PATH'));
 end;
-{$ENDIF}
 
-class function TUtils.ResolveArgv0(const AArg0, ASearchPath: string): string;
+static function TUtils.SearchPath(const AName, ASearchPath: string): string;
+var
+  Dirs: TStringList;
+  I: Int;
+  Candidate: string;
+begin
+  Result := '';
+  if AName = '' then
+    Exit;
+  Dirs := TStringList.Create();
+  Dirs.Text := ReplaceAll(ASearchPath, PathSeparator, LineEnding);
+  for I := 0 to Dirs.Count - 1 do
+  begin
+    if Dirs[I] = '' then
+      Continue;
+    Candidate := IncludeTrailingPathDelimiter(Dirs[I]) + AName;
+    if FileExists(Candidate) then
+      Exit(Candidate);
+    {$IFDEF WINDOWS}
+    if FileExists(Candidate + '.exe') then
+      Exit(Candidate + '.exe');
+    {$ENDIF}
+  end;
+end;
+
+static function TUtils.ResolveArgv0(const AArg0, ASearchPath: string): string;
 begin
   Result := '';
   if (ExtractFilePath(AArg0) = '') and (AArg0 <> '') then
-    Result := ExeSearch(AArg0, ASearchPath);
+    Result := SearchPath(AArg0, ASearchPath);
   if Result = '' then
     Result := AArg0;
   Result := ExpandFileName(Result);
 end;
 
-class function TUtils.IsValidPackageName(const AName: string): Boolean;
+static function TUtils.ExtractRelativePath(const ABaseDir, APath: string): string;
 var
-  I: Integer;
+  Base: string;
+begin
+  Base := IncludeTrailingPathDelimiter(ABaseDir);
+  if StartsStr(Base, APath) then
+    Result := Copy(APath, Length(Base), Length(APath) - Length(Base))
+  else if APath = ExcludeTrailingPathDelimiter(Base) then
+    Result := ''
+  else
+    Result := APath;
+end;
+
+static function TUtils.IsValidPackageName(const AName: string): Boolean;
+var
+  I: Int;
+  B: Int;
 begin
   Result := False;
   if AName = '' then
     Exit;
   // First character must be alphanumeric: forbids leading '.', '-'
   // (hidden files, traversal, option injection)
-  if not (AName[1] in ['a'..'z', 'A'..'Z', '0'..'9']) then
+  if not IsAlnumByte(AName[0]) then
     Exit;
-  for I := 2 to Length(AName) do
-    if not (AName[I] in ['a'..'z', 'A'..'Z', '0'..'9', '.', '-', '_']) then
+  for I := 1 to Length(AName) - 1 do
+  begin
+    B := AName[I];
+    if not (IsAlnumByte(B) or (B = Ord('.')) or (B = Ord('-')) or (B = Ord('_'))) then
       Exit;
+  end;
   Result := True;
 end;
 
-class function TUtils.IsValidPackageVersion(const AVersion: string): Boolean;
+static function TUtils.IsValidPackageVersion(const AVersion: string): Boolean;
 var
-  I: Integer;
+  I: Int;
+  B: Int;
 begin
   Result := False;
   if AVersion = '' then
     Exit;
-  if not (AVersion[1] in ['0'..'9']) then
+  if not IsDigitByte(AVersion[0]) then
     Exit;
-  for I := 2 to Length(AVersion) do
-    if not (AVersion[I] in ['a'..'z', 'A'..'Z', '0'..'9', '.', '-', '_', '+']) then
+  for I := 1 to Length(AVersion) - 1 do
+  begin
+    B := AVersion[I];
+    if not (IsAlnumByte(B) or (B = Ord('.')) or (B = Ord('-')) or (B = Ord('_')) or (B = Ord('+'))) then
       Exit;
+  end;
   Result := True;
 end;
 
-class function TUtils.CompareVersions(const AVersionA,
-  AVersionB: string): Integer;
+static function TUtils.CompareVersions(const AVersionA, AVersionB: string): Int;
 
-  { Next numeric component from AVersion starting at APos (1-based).
+  { Next numeric component from AVersion starting at APos (0-based).
     Stops at '.' or any non-digit; advances APos past the separator. }
-  function NextComponent(const AVersion: string; var APos: Integer): Integer;
+  function NextComponent(const AVersion: string; var APos: Int): Int;
   begin
     Result := 0;
-    while (APos <= Length(AVersion)) and (AVersion[APos] in ['0'..'9']) do
+    while (APos < Length(AVersion)) and IsDigitByte(AVersion[APos]) do
     begin
-      Result := Result * 10 + (Ord(AVersion[APos]) - Ord('0'));
-      Inc(APos);
+      Result := Result * 10 + (AVersion[APos] - Ord('0'));
+      APos := APos + 1;
     end;
     // Skip everything up to and including the next dot (ignores
     // pre-release/build suffixes like '-rc.1')
-    while (APos <= Length(AVersion)) and (AVersion[APos] <> '.') do
-      Inc(APos);
-    if APos <= Length(AVersion) then
-      Inc(APos);
+    while (APos < Length(AVersion)) and (AVersion[APos] <> Ord('.')) do
+      APos := APos + 1;
+    if APos < Length(AVersion) then
+      APos := APos + 1;
   end;
 
 var
-  PosA, PosB, CompA, CompB: Integer;
+  PosA, PosB, CompA, CompB: Int;
 begin
-  PosA := 1;
-  PosB := 1;
-  while (PosA <= Length(AVersionA)) or (PosB <= Length(AVersionB)) do
+  PosA := 0;
+  PosB := 0;
+  while (PosA < Length(AVersionA)) or (PosB < Length(AVersionB)) do
   begin
     CompA := NextComponent(AVersionA, PosA);
     CompB := NextComponent(AVersionB, PosB);
@@ -620,26 +632,19 @@ begin
   Result := 0;
 end;
 
-class function TUtils.ResolveStackContains(const AStack,
-  AEntry: string): Boolean;
+static function TUtils.ResolveStackContains(const AStack, AEntry: string): Boolean;
 var
   Parts: TStringList;
 begin
   Result := False;
   if (AStack = '') or (AEntry = '') then
     Exit;
-  Parts := TStringList.Create;
-  try
-    Parts.StrictDelimiter := True;
-    Parts.CommaText := AStack;
-    Result := Parts.IndexOf(AEntry) >= 0;
-  finally
-    Parts.Free;
-  end;
+  Parts := TStringList.Create();
+  Parts.Text := ReplaceAll(AStack, ',', LineEnding);
+  Result := Parts.IndexOf(AEntry) >= 0;
 end;
 
-class function TUtils.AppendToResolveStack(const AStack,
-  AEntry: string): string;
+static function TUtils.AppendToResolveStack(const AStack, AEntry: string): string;
 begin
   if AStack = '' then
     Result := AEntry
@@ -647,213 +652,144 @@ begin
     Result := AStack + ',' + AEntry;
 end;
 
-class function TUtils.ProcessExitCode(AProcess: TProcess): Integer;
-{$IFDEF UNIX}
-var
-  Status: cint;
-{$ENDIF}
-begin
-  {$IFDEF UNIX}
-  while AProcess.Running do
-    Sleep(10);
-  Status := AProcess.ExitStatus;
-  if wifexited(Status) then
-    Result := wexitstatus(Status)
-  else if wifsignaled(Status) then
-    Result := 128 + wtermsig(Status)
-  else
-    Result := 1;
-  {$ELSE}
-  AProcess.WaitOnExit;
-  Result := AProcess.ExitCode;
-  {$ENDIF}
-end;
-
-class function TUtils.TailLines(const AText: string; ACount: Integer): TStringList;
+static function TUtils.TailLines(const AText: string; ACount: Int): TStringList;
 var
   AllLines: TStringList;
-  I: Integer;
+  I: Int;
 begin
-  Result := TStringList.Create;
-  AllLines := TStringList.Create;
-  try
-    AllLines.Text := AText;
-    I := AllLines.Count - 1;
-    while (I >= 0) and (Result.Count < ACount) do
-    begin
-      if Trim(AllLines[I]) <> '' then
-        Result.Insert(0, TrimRight(AllLines[I]));
-      Dec(I);
-    end;
-  finally
-    AllLines.Free;
+  Result := TStringList.Create();
+  AllLines := TStringList.Create();
+  AllLines.Text := AText;
+  I := AllLines.Count - 1;
+  while (I >= 0) and (Result.Count < ACount) do
+  begin
+    if Trim(AllLines[I]) <> '' then
+      Result.Insert(0, TrimRight(AllLines[I]));
+    I := I - 1;
   end;
 end;
 
-class function TUtils.ExecuteProcessWithLog(const ACommand: string; const ALogFile: string; AShowErrors: Boolean): Integer;
-var
-  AProcess: TProcess;
-  Buffer: array[0..4095] of Char;
-  BytesRead: Integer;
-  LogStream: TFileStream;
-  Line: string;
-  OutputLine: string;
-  FullOutput: string;
-  Header: string;
-  ErrorsShown: Boolean;
-  TailList: TStringList;
+static function TUtils.ExecuteProcessWithLog(const ACommand: string; const ALogFile: string; AShowErrors: Boolean): Int;
 const
   FailureTailLines = 20;
+var
+  Exe, FullOutput, Pending, Line: string;
+  Args: TList<string>;
+  ErrorsShown: Boolean;
+  TailList: TStringList;
+  I, NL: Int;
 begin
-  LogStream := TFileStream.Create(ALogFile, fmCreate);
-  AProcess := TProcess.Create(nil);
+  FullOutput := '';
+  Pending := '';
+  ErrorsShown := False;
+  Args := TList<string>.Create();
+  ShellCommand(ACommand, Exe, Args);
   try
-    // Write build command header to log file
-    Header := '# Build command:' + LineEnding + ACommand + LineEnding + LineEnding;
-    LogStream.WriteBuffer(Header[1], Length(Header));
-
-    {$IFDEF UNIX}
-    AProcess.Executable := '/bin/sh';
-    AProcess.Parameters.Add('-c');
-    AProcess.Parameters.Add(ACommand);
-    {$ELSE}
-    AProcess.Executable := 'cmd.exe';
-    AProcess.Parameters.Add('/c');
-    AProcess.Parameters.Add(ACommand);
-    {$ENDIF}
-    AProcess.Options := [poUsePipes, poStderrToOutPut];
-
-    try
-      AProcess.Execute;
-
-      // Read output and write to log file
-      OutputLine := '';
-      FullOutput := '';
-      ErrorsShown := False;
-      while AProcess.Running or (AProcess.Output.NumBytesAvailable > 0) do
+    Result := RunProcess(Exe, Args, '', nil,
+      procedure(const AChunk: string)
       begin
-        if AProcess.Output.NumBytesAvailable > 0 then
+        FullOutput := FullOutput + AChunk;
+        if not AShowErrors then
+          Exit;
+        // Show error lines on the console as they complete
+        Pending := Pending + AChunk;
+        NL := Pos(#10, Pending);
+        while NL >= 0 do
         begin
-          BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer) - 1);
-          if BytesRead > 0 then
+          Line := TrimRight(Copy(Pending, 0, NL));
+          Pending := Copy(Pending, NL + 1, Length(Pending) - NL - 1);
+          if (Pos('Error:', Line) >= 0) or (Pos('Fatal:', Line) >= 0) then
           begin
-            Buffer[BytesRead] := #0;
-            Line := StrPas(Buffer);
-
-            // Write to log file
-            LogStream.WriteBuffer(Buffer, BytesRead);
-
-            // Accumulate output for error detection
-            OutputLine := OutputLine + Line;
-            FullOutput := FullOutput + Line;
-
-            // Show errors on console if requested
-            if AShowErrors and (Pos('Error:', OutputLine) > 0) then
-            begin
-              // Extract and show error lines
-              while Pos(LineEnding, OutputLine) > 0 do
-              begin
-                Line := Copy(OutputLine, 1, Pos(LineEnding, OutputLine) - 1);
-                Delete(OutputLine, 1, Pos(LineEnding, OutputLine) + Length(LineEnding) - 1);
-
-                if (Pos('Error:', Line) > 0) or (Pos('Fatal:', Line) > 0) then
-                begin
-                  LogError(Line);
-                  ErrorsShown := True;
-                end;
-              end;
-            end;
+            TUtils.LogError(Line);
+            ErrorsShown := True;
           end;
-        end
-        else
-          Sleep(10);
-      end;
-
-      Result := ProcessExitCode(AProcess);
-
-      // The failure produced no line the filter above recognises (Blaise
-      // diagnostics have no 'Error:' prefix), so show the end of the output
-      // rather than leaving only an exit code on the console
-      if AShowErrors and (Result <> 0) and not ErrorsShown then
-      begin
-        TailList := TailLines(FullOutput, FailureTailLines);
-        try
-          if TailList.Count > 0 then
-          begin
-            LogError('Compiler output (last ' + IntToStr(TailList.Count) + ' lines):');
-            for Line in TailList do
-              LogError('  ' + Line);
-          end;
-        finally
-          TailList.Free;
+          NL := Pos(#10, Pending);
         end;
-      end;
-    except
-      on E: Exception do
-      begin
-        LogError('Failed to execute: ' + ACommand);
-        LogError('Error: ' + E.Message);
-        Result := 1;
-      end;
+      end);
+  except
+    on E: Exception do
+    begin
+      LogError('Failed to execute: ' + ACommand);
+      LogError('Error: ' + E.Message);
+      Result := 1;
     end;
-  finally
-    AProcess.Free;
-    LogStream.Free;
+  end;
+
+  // The build command heads the log, then everything the compiler wrote
+  try
+    WriteFile(ALogFile, '# Build command:' + LineEnding + ACommand + LineEnding + LineEnding + FullOutput);
+  except
+    on E: Exception do
+      LogWarning('Failed to write log file ' + ALogFile + ': ' + E.Message);
+  end;
+
+  // A failure that printed no line the filter recognises (Blaise diagnostics
+  // have no 'Error:' prefix) shows the end of the output rather than leaving
+  // only an exit code on the console
+  if AShowErrors and (Result <> 0) and not ErrorsShown then
+  begin
+    TailList := TailLines(FullOutput, FailureTailLines);
+    if TailList.Count > 0 then
+    begin
+      LogError('Compiler output (last ' + IntToStr(TailList.Count) + ' lines):');
+      for I := 0 to TailList.Count - 1 do
+        LogError('  ' + TailList[I]);
+    end;
   end;
 end;
 
-class function TUtils.DetectCompilerVersion: string;
+static function TUtils.DetectCompilerVersion(): string;
 begin
-  Result := GetCompilerBackend.GetVersion;
+  Result := GetCompilerBackend().GetVersion();
 end;
 
-class function TUtils.DetectCompilerName: string;
+static function TUtils.DetectCompilerName(): string;
 begin
-  Result := LowerCase(GetCompilerBackend.Name);
+  Result := LowerCase(GetCompilerBackend().Name());
 end;
 
-class function TUtils.DetectTargetCPU: string;
+static function TUtils.DetectTargetCPU(): string;
 begin
-  Result := GetCompilerBackend.GetTargetCPU;
+  Result := GetCompilerBackend().GetTargetCPU();
 end;
 
-class function TUtils.DetectTargetOS: string;
+static function TUtils.DetectTargetOS(): string;
 begin
-  Result := GetCompilerBackend.GetTargetOS;
+  Result := GetCompilerBackend().GetTargetOS();
 end;
 
-class function TUtils.GetTargetQuadruplet: string;
+static function TUtils.GetTargetQuadruplet(): string;
 begin
-  Result := DetectCompilerName + '-' + DetectTargetCPU + '-' +
-            DetectTargetOS + '-' + DetectCompilerVersion;
+  Result := DetectCompilerName() + '-' + DetectTargetCPU() + '-' +
+            DetectTargetOS() + '-' + DetectCompilerVersion();
 end;
 
-class function TUtils.GetPackagePlatformSuffix: string;
+static function TUtils.GetPackagePlatformSuffix(): string;
 begin
-  Result := DetectTargetCPU + '-' + DetectTargetOS;
+  Result := DetectTargetCPU() + '-' + DetectTargetOS();
 end;
 
-class function TUtils.IsCompilerAvailable: Boolean;
+static function TUtils.IsCompilerAvailable(): Boolean;
 begin
-  Result := GetCompilerBackend.GetVersion <> '';
+  Result := GetCompilerBackend().GetVersion() <> '';
 end;
 
-class function TUtils.QuotePath(const APath: string): string;
+static function TUtils.QuotePath(const APath: string): string;
 begin
-  if (APath <> '') and (Pos(' ', APath) > 0) then
+  if (APath <> '') and (Pos(' ', APath) >= 0) then
     Result := '"' + APath + '"'
   else
     Result := APath;
 end;
 
-class function TUtils.XmlEscapeText(const AText: string): string;
+static function TUtils.XmlEscapeText(const AText: string): string;
 begin
-  Result := StringReplace(AText, '&', '&amp;', [rfReplaceAll]);
-  Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
-  Result := StringReplace(Result, '>', '&gt;', [rfReplaceAll]);
+  Result := ReplaceAll(AText, '&', '&amp;');
+  Result := ReplaceAll(Result, '<', '&lt;');
+  Result := ReplaceAll(Result, '>', '&gt;');
 end;
 
-class function TUtils.GetPlatformExecutableSuffix: string;
+static function TUtils.GetPlatformExecutableSuffix(): string;
 begin
   {$IFDEF WINDOWS}
   Result := '.exe';
@@ -862,69 +798,86 @@ begin
   {$ENDIF}
 end;
 
-class procedure TUtils.LogInfo(const AMessage: string);
+static function TUtils.LocalDateStamp(): string;
+begin
+  Result := LocalNow(SystemOffset()).Date.ToString();
+end;
+
+static function TUtils.LocalTimeOfDay(): string;
+begin
+  Result := LocalNow(SystemOffset()).Time.ToString();
+end;
+
+static function TUtils.LocalTimestamp(): string;
+begin
+  Result := LocalNow(SystemOffset()).ToString();
+end;
+
+static function TUtils.CurrentYear(): string;
+begin
+  Result := IntToStr(LocalNow(SystemOffset()).Date.Year);
+end;
+
+static function TUtils.UtcTimestamp(): string;
+begin
+  Result := LocalNow(MakeOffset(0, 0)).ToString() + 'Z';
+end;
+
+static procedure TUtils.LogInfo(const AMessage: string);
 begin
   if not FQuietMode then
     LogTag('[INFO]', AMessage);
 end;
 
-class procedure TUtils.LogError(const AMessage: string);
+static procedure TUtils.LogError(const AMessage: string);
 begin
-  LogTag('[ERROR]', AMessage, StdErr);
+  LogTag('[ERROR]', AMessage, True);
 end;
 
-class procedure TUtils.LogWarning(const AMessage: string);
+static procedure TUtils.LogWarning(const AMessage: string);
 begin
   if not FQuietMode then
     LogTag('[WARNING]', AMessage);
 end;
 
-class procedure TUtils.LogTag(const ATag: String; const AMessage: String);
-begin
-  LogTag(ATag, AMessage, StdOut);
-end;
-
-class procedure TUtils.LogTag(const ATag: String; const AMessage: String; var LogTo: Text);
+static procedure TUtils.LogTag(const ATag: string; const AMessage: string; AToStdErr: Boolean = False);
 var
   Color: TSimpleColor;
 begin
-  case ATag of
-    '[INFO]'    : Color := scBlue;
-    '[WARNING]' : Color := scYellow;
-    '[ERROR]'   : Color := scRed;
+  if ATag = '[INFO]' then
+    Color := scBlue
+  else if ATag = '[WARNING]' then
+    Color := scYellow
+  else if ATag = '[ERROR]' then
+    Color := scRed
   else
     Color := scWhite;
-  end;
-  WriteColor(Color, ATag+' ', LogTo);
-  WriteLn(LogTo, AMessage);
-  // StdOut/StdErr/Output are independently buffered Text handles on the
-  // same file descriptors; without a flush, log lines interleave with
-  // plain WriteLn output in buffer-fill order rather than program order
-  Flush(LogTo);
+  WriteColor(Color, ATag + ' ', AToStdErr);
+  if AToStdErr then
+    WriteLn(StdErr, AMessage)
+  else
+    WriteLn(AMessage);
 end;
 
-class procedure TUtils.LogSeparator;
+static procedure TUtils.LogSeparator();
 begin
   if not FQuietMode then
-    LogInfo(StringOfChar('-', 72));
+    LogInfo(DupeString('-', 72));
 end;
 
-class function TUtils.DirectoryContainsIncludeFiles(const ADirectory: string): Boolean;
+static function TUtils.DirectoryContainsIncludeFiles(const ADirectory: string): Boolean;
 var
-  SearchRec: TSearchRec;
+  Found: TStringList;
 begin
   Result := False;
   if not DirectoryExists(ADirectory) then
     Exit;
-
-  if FindFirst(IncludeTrailingPathDelimiter(ADirectory) + '*.inc', faAnyFile and not faDirectory, SearchRec) = 0 then
-  begin
-    Result := True;
-    FindClose(SearchRec);
-  end;
+  Found := TStringList.Create();
+  AddFilesWithExtensions(ExcludeTrailingPathDelimiter(ADirectory), ['.inc'], Found);
+  Result := Found.Count > 0;
 end;
 
-class function TUtils.IsConditionMet(const ACondition: string; AActiveDefines: TStringList): Boolean;
+static function TUtils.IsConditionMet(const ACondition: string; AActiveDefines: TStringList): Boolean;
 var
   Condition: string;
 begin
@@ -934,320 +887,260 @@ begin
 
   Condition := UpperCase(ACondition);
 
-  // Check built-in FPC platform defines
-  case Condition of
-    'UNIX':    Result := {$IFDEF UNIX}True{$ELSE}False{$ENDIF};
-    'LINUX':   Result := {$IFDEF LINUX}True{$ELSE}False{$ENDIF};
-    'FREEBSD': Result := {$IFDEF FREEBSD}True{$ELSE}False{$ENDIF};
-    'DARWIN':  Result := {$IFDEF DARWIN}True{$ELSE}False{$ENDIF};
-    'WINDOWS': Result := {$IFDEF WINDOWS}True{$ELSE}False{$ENDIF};
-    'WIN32':   Result := {$IFDEF WIN32}True{$ELSE}False{$ENDIF};
-    'WIN64':   Result := {$IFDEF WIN64}True{$ELSE}False{$ENDIF};
+  // Built-in platform defines
+  if Condition = 'UNIX' then
+    Result := {$IFDEF UNIX}True{$ELSE}False{$ENDIF}
+  else if Condition = 'LINUX' then
+    Result := {$IFDEF LINUX}True{$ELSE}False{$ENDIF}
+  else if Condition = 'FREEBSD' then
+    Result := {$IFDEF FREEBSD}True{$ELSE}False{$ENDIF}
+  else if Condition = 'DARWIN' then
+    Result := {$IFDEF DARWIN}True{$ELSE}False{$ENDIF}
+  else if Condition = 'WINDOWS' then
+    Result := {$IFDEF WINDOWS}True{$ELSE}False{$ENDIF}
+  else if Condition = 'WIN32' then
+    Result := False
+  else if Condition = 'WIN64' then
+    Result := {$IFDEF WINDOWS}True{$ELSE}False{$ENDIF}
   else
     // Unknown built-in define - check against active defines (global + profile)
     Result := (AActiveDefines <> nil) and (AActiveDefines.IndexOf(ACondition) >= 0);
-  end;
 end;
 
-class function TUtils.ScanForUnitPathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
+{ The first conditional path that APath (relative to the base directory)
+  starts with; nil when none does. }
+function MatchConditional(const ARelativePath: string; AConditionalPaths: TConditionalPathList): TConditionalPath;
+var
+  I: Int;
+begin
+  Result := nil;
+  if AConditionalPaths = nil then
+    Exit;
+  for I := 0 to AConditionalPaths.Count - 1 do
+    if StartsStr(ForwardSlashes(AConditionalPaths[I].Path), ForwardSlashes(ARelativePath)) then
+      Exit(AConditionalPaths[I]);
+end;
+
+static function TUtils.ScanForUnitPathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
 var
   AllPaths: TStringList;
-  Path, RelativePath: string;
-  ConditionalPath: TConditionalPath;
-  IsConditional, ConditionMet: Boolean;
-  I: Integer;
+  Path: string;
+  Match: TConditionalPath;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
-  // 1. Auto-scan all directories
   AllPaths := ScanForUnitPaths(ABaseDir);
-  try
-    for I := 0 to AllPaths.Count - 1 do
-    begin
-      Path := AllPaths[I];
-
-      // Get path relative to base directory
-      RelativePath := ExtractRelativePath(IncludeTrailingPathDelimiter(ABaseDir), Path);
-
-      // 2. Check if this path matches any conditional path
-      IsConditional := False;
-      ConditionMet := False;
-
-      if AConditionalPaths <> nil then
-      begin
-        for ConditionalPath in AConditionalPaths do
-        begin
-          // Check if path starts with conditional path (prefix matching)
-          // Normalize both paths to use forward slashes for comparison
-          if AnsiStartsStr(
-               StringReplace(ConditionalPath.Path, '\', '/', [rfReplaceAll]),
-               StringReplace(RelativePath, '\', '/', [rfReplaceAll])
-             ) then
-          begin
-            IsConditional := True;
-            ConditionMet := IsConditionMet(ConditionalPath.Condition, AActiveDefines);
-            Break;  // First match wins
-          end;
-        end;
-      end;
-
-      // 3. Include path based on condition
-      if IsConditional then
-      begin
-        // Conditional path - include only if condition is TRUE
-        if ConditionMet then
-          Result.Add(Path);
-      end
-      else
-      begin
-        // Non-conditional path - always include
-        Result.Add(Path);
-      end;
-    end;
-  finally
-    AllPaths.Free;
+  for I := 0 to AllPaths.Count - 1 do
+  begin
+    Path := AllPaths[I];
+    Match := MatchConditional(ExtractRelativePath(ABaseDir, Path), AConditionalPaths);
+    // A conditional path is included only when its condition holds
+    if (Match = nil) or IsConditionMet(Match.Condition, AActiveDefines) then
+      Result.Add(Path);
   end;
 end;
 
-class function TUtils.ScanForIncludePathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
+static function TUtils.ScanForIncludePathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
 var
   DirList, UnitDirs: TStringList;
-  Dir, RelativePath: string;
-  SearchRec: TSearchRec;
-  ConditionalPath: TConditionalPath;
-  IsConditional, ConditionMet: Boolean;
-  I: Integer;
+  Dir: string;
+  Match: TConditionalPath;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
-  // 1. Get all directories (including base directory itself)
-  DirList := TStringList.Create;
-  try
-    DirList.Add(ExcludeTrailingPathDelimiter(ABaseDir));  // Include base directory
+  // All directories, the base directory included
+  DirList := TStringList.Create();
+  DirList.Add(ExcludeTrailingPathDelimiter(ABaseDir));
+  UnitDirs := ScanForUnitPaths(ABaseDir);
+  DirList.AddStrings(UnitDirs);
 
-    // Get subdirectories (need to free the temporary list)
-    UnitDirs := ScanForUnitPaths(ABaseDir);
-    try
-      DirList.AddStrings(UnitDirs);
-    finally
-      UnitDirs.Free;
-    end;
-
-    for I := 0 to DirList.Count - 1 do
-    begin
-      Dir := DirList[I];
-
-      // 2. Check if directory contains *.inc files
-      if FindFirst(IncludeTrailingPathDelimiter(Dir) + '*.inc', faAnyFile and not faDirectory, SearchRec) = 0 then
-      begin
-        FindClose(SearchRec);
-
-        // 3. Apply conditional filtering (same logic as unit paths)
-        RelativePath := ExtractRelativePath(IncludeTrailingPathDelimiter(ABaseDir), Dir);
-        IsConditional := False;
-        ConditionMet := False;
-
-        if AConditionalPaths <> nil then
-        begin
-          for ConditionalPath in AConditionalPaths do
-          begin
-            if AnsiStartsStr(
-                 StringReplace(ConditionalPath.Path, '\', '/', [rfReplaceAll]),
-                 StringReplace(RelativePath, '\', '/', [rfReplaceAll])
-               ) then
-            begin
-              IsConditional := True;
-              ConditionMet := IsConditionMet(ConditionalPath.Condition, AActiveDefines);
-              Break;
-            end;
-          end;
-        end;
-
-        // Include if non-conditional OR condition is met
-        if (not IsConditional) or ConditionMet then
-          Result.Add(Dir);
-      end;
-    end;
-  finally
-    DirList.Free;
+  for I := 0 to DirList.Count - 1 do
+  begin
+    Dir := DirList[I];
+    if not DirectoryContainsIncludeFiles(Dir) then
+      Continue;
+    Match := MatchConditional(ExtractRelativePath(ABaseDir, Dir), AConditionalPaths);
+    if (Match = nil) or IsConditionMet(Match.Condition, AActiveDefines) then
+      Result.Add(Dir);
   end;
 end;
 
-class function TUtils.GetCacheRoot: string;
+static function TUtils.GetCacheRoot(): string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetUserDir) + '.pasbuild' +
-    DirectorySeparator + 'cache';
+  Result := GetUserDir() + '.pasbuild' + DirectorySeparator + 'cache';
 end;
 
-class function TUtils.GetDownloadCacheDir: string;
+static function TUtils.GetDownloadCacheDir(): string;
 begin
-  Result := GetCacheRoot + DirectorySeparator + 'downloads';
+  Result := GetCacheRoot() + DirectorySeparator + 'downloads';
 end;
 
-class function TUtils.GetBuildCacheDir: string;
+static function TUtils.GetBuildCacheDir(): string;
 begin
-  Result := GetCacheRoot + DirectorySeparator + 'builds';
+  Result := GetCacheRoot() + DirectorySeparator + 'builds';
 end;
 
-class function TUtils.EnsureCacheDir(const ASubDir: string): string;
+static function TUtils.EnsureCacheDir(const ASubDir: string): string;
 begin
-  Result := GetCacheRoot + DirectorySeparator + ASubDir;
+  Result := GetCacheRoot() + DirectorySeparator + ASubDir;
   if not ForceDirectories(Result) then
     raise Exception.CreateFmt('Failed to create cache directory: %s', [Result]);
 end;
 
-class function TUtils.CreateStatusDirectory(const AGoalName: string): string;
+static function TUtils.CreateStatusDirectory(const AGoalName: string): string;
 var
   StatusBaseDir: string;
 begin
   StatusBaseDir := NormalizePath('target' + DirectorySeparator + 'pasbuild-status');
   Result := StatusBaseDir + DirectorySeparator + AGoalName;
-
   if not ForceDirectories(Result) then
     raise Exception.CreateFmt('Failed to create status directory: %s', [Result]);
 end;
 
-class function TUtils.CollectSourceFiles(const ABaseDir: string): TStringList;
+static function TUtils.CollectSourceFiles(const ABaseDir: string): TStringList;
 var
-  SearchRec: TSearchRec;
-  BasePath, FileName: string;
   SubDirs: TStringList;
-  SubDir: string;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
-
   if not DirectoryExists(ABaseDir) then
     Exit;
 
-  BasePath := IncludeTrailingPathDelimiter(ABaseDir);
-
-  // Find all source files in current directory
-  if FindFirst(BasePath + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Attr and faDirectory) = 0 then
-        begin
-          FileName := LowerCase(SearchRec.Name);
-          // Check for Pascal source file extensions
-          if AnsiEndsStr('.pas', FileName) or
-             AnsiEndsStr('.pp', FileName) or
-             AnsiEndsStr('.lpr', FileName) then
-          begin
-            Result.Add(BasePath + SearchRec.Name);
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-
-  // Recursively scan subdirectories
+  AddFilesWithExtensions(ExcludeTrailingPathDelimiter(ABaseDir), ['.pas', '.pp', '.lpr'], Result);
   SubDirs := ScanForUnitPaths(ABaseDir);
-  try
-    for SubDir in SubDirs do
-    begin
-      if FindFirst(IncludeTrailingPathDelimiter(SubDir) + '*', faAnyFile, SearchRec) = 0 then
-      begin
-        try
-          repeat
-            if (SearchRec.Attr and faDirectory) = 0 then
-            begin
-              FileName := LowerCase(SearchRec.Name);
-              if AnsiEndsStr('.pas', FileName) or
-                 AnsiEndsStr('.pp', FileName) or
-                 AnsiEndsStr('.lpr', FileName) then
-              begin
-                Result.Add(IncludeTrailingPathDelimiter(SubDir) + SearchRec.Name);
-              end;
-            end;
-          until FindNext(SearchRec) <> 0;
-        finally
-          FindClose(SearchRec);
-        end;
-      end;
-    end;
-  finally
-    SubDirs.Free;
-  end;
+  for I := 0 to SubDirs.Count - 1 do
+    AddFilesWithExtensions(SubDirs[I], ['.pas', '.pp', '.lpr'], Result);
 end;
 
-class function TUtils.CollectIncludeFiles(const ABaseDir: string): TStringList;
+static function TUtils.CollectIncludeFiles(const ABaseDir: string): TStringList;
 var
-  SearchRec: TSearchRec;
-  BasePath: string;
   SubDirs: TStringList;
-  SubDir: string;
+  I: Int;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
-
   if not DirectoryExists(ABaseDir) then
     Exit;
 
-  BasePath := IncludeTrailingPathDelimiter(ABaseDir);
-
-  // Find all .inc files in current directory
-  if FindFirst(BasePath + '*.inc', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Attr and faDirectory) = 0 then
-          Result.Add(BasePath + SearchRec.Name);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-
-  // Recursively scan subdirectories
+  AddFilesWithExtensions(ExcludeTrailingPathDelimiter(ABaseDir), ['.inc'], Result);
   SubDirs := ScanForUnitPaths(ABaseDir);
-  try
-    for SubDir in SubDirs do
-    begin
-      if FindFirst(IncludeTrailingPathDelimiter(SubDir) + '*.inc', faAnyFile, SearchRec) = 0 then
-      begin
-        try
-          repeat
-            if (SearchRec.Attr and faDirectory) = 0 then
-              Result.Add(IncludeTrailingPathDelimiter(SubDir) + SearchRec.Name);
-          until FindNext(SearchRec) <> 0;
-        finally
-          FindClose(SearchRec);
-        end;
-      end;
-    end;
-  finally
-    SubDirs.Free;
-  end;
+  for I := 0 to SubDirs.Count - 1 do
+    AddFilesWithExtensions(SubDirs[I], ['.inc'], Result);
 end;
 
-class procedure TUtils.WriteListFile(const AFilePath: string; AList: TStringList);
+static procedure TUtils.WriteListFile(const AFilePath: string; AList: TStringList);
 var
-  F: TextFile;
-  Item: string;
+  Text: string;
+  I: Int;
 begin
-  AssignFile(F, AFilePath);
+  Text := '';
+  for I := 0 to AList.Count - 1 do
+    Text := Text + AList[I] + LineEnding;
   try
-    Rewrite(F);
-    try
-      for Item in AList do
-        WriteLn(F, Item);
-    finally
-      CloseFile(F);
-    end;
+    WriteFile(AFilePath, Text);
   except
     on E: Exception do
       LogWarning('Failed to write list file ' + AFilePath + ': ' + E.Message);
   end;
+end;
+
+static function TUtils.CurrentDir(): string;
+begin
+  Result := GetCurrentDir();
+  while (Length(Result) > 1) and ((Result[Length(Result) - 1] = Ord('/')) or
+        (Result[Length(Result) - 1] = Ord(DirectorySeparator[0]))) and
+        not ((Length(Result) = 3) and (Result[1] = Ord(':'))) do
+    Result := Copy(Result, 0, Length(Result) - 1);
+end;
+
+function _FdRead(Fd: Int32; Buf: Pointer; Count: Int): Int; external name '_FdRead';
+
+static function TUtils.ReadConsoleLine(): string;
+var
+  B: array[0..0] of Byte;
+begin
+  Result := '';
+  while _FdRead(0, @B[0], 1) = 1 do
+  begin
+    if B[0] = 10 then
+      Break;
+    if B[0] <> 13 then
+      Result := Result + Chr(B[0]);
+  end;
+end;
+
+static function TUtils.TryDeleteFile(const APath: string): Boolean;
+begin
+  try
+    DeleteFile(APath);
+  except
+  end;
+  Result := not FileExists(APath);
+end;
+
+static function TUtils.ListNames(const ADir: string; AFolders: Boolean): TStringList;
+var
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
+  IsFolder: Boolean;
+begin
+  Result := TStringList.Create();
+  try
+    Entries := ListDirectory(ADir);
+  except
+    Exit;
+  end;
+  for E in Entries do
+  begin
+    IsFolder := (E.Kind = fkDirectory) or
+      ((E.Kind = fkSymlink) and (GetFileKind(IncludeTrailingPathDelimiter(ADir) + E.Name, True) = fkDirectory));
+    if IsFolder = AFolders then
+      Result.Add(E.Name);
+  end;
+end;
+
+constructor TZipBuilder.Create;
+begin
+  inherited Create();
+  FDiskPaths := TList<string>.Create();
+  FArchiveNames := TList<string>.Create();
+end;
+
+procedure TZipBuilder.Add(const ADiskPath, AArchiveName: string);
+begin
+  FDiskPaths.Add(ADiskPath);
+  FArchiveNames.Add(AArchiveName);
+end;
+
+function TZipBuilder.Count(): Int;
+begin
+  Result := FDiskPaths.Count;
+end;
+
+procedure TZipBuilder.WriteTo(const AArchivePath: string);
+var
+  Zip: TZipWriter;
+  I: Int;
+begin
+  Zip := TZipWriter.Create(AArchivePath);
+  for I := 0 to FDiskPaths.Count - 1 do
+    TUtils.ZipAddFile(Zip, FArchiveNames[I], FDiskPaths[I]);
+  Zip.Close();
+end;
+
+static procedure TUtils.ZipAddFile(AZip: TZipWriter; const AArchiveName, ADiskPath: string);
+begin
+  AZip.ModifiedTime := MakeInstantUnixMillis(GetModifiedMillis(ADiskPath)).ToLocalDateTime(SystemOffset());
+  AZip.AddFile(ReplaceAll(AArchiveName, '\', '/'), ADiskPath);
 end;
 
 end.

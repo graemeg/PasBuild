@@ -10,12 +10,10 @@
 
 unit PasBuild.Settings;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, DOM, XMLRead,
+  Classes, SysUtils, Xml.Types, Xml.Reader,
   PasBuild.Types;
 
 type
@@ -23,27 +21,27 @@ type
   private
     FRepositories: TRepositoryList;
     FOfflineMode: Boolean;
-    FConnectTimeout: Integer;
-    FReadTimeout: Integer;
+    FConnectTimeout: Int;
+    FReadTimeout: Int;
   public
     constructor Create;
     destructor Destroy; override;
 
     property Repositories: TRepositoryList read FRepositories;
     property OfflineMode: Boolean read FOfflineMode write FOfflineMode;
-    property ConnectTimeout: Integer read FConnectTimeout write FConnectTimeout;
-    property ReadTimeout: Integer read FReadTimeout write FReadTimeout;
+    property ConnectTimeout: Int read FConnectTimeout write FConnectTimeout;
+    property ReadTimeout: Int read FReadTimeout write FReadTimeout;
   end;
 
   TSettingsLoader = class
   private
-    class function GetNodeText(AParent: TDOMNode; const ATagName: string;
+    static function GetNodeText(AParent: TXMLElement; const ATagName: string;
       const ADefault: string = ''): string;
-    class procedure ParseRepositories(ANode: TDOMNode; ASettings: TSettings);
-    class procedure ParseHttp(ANode: TDOMNode; ASettings: TSettings);
+    static procedure ParseRepositories(ANode: TXMLElement; ASettings: TSettings);
+    static procedure ParseHttp(ANode: TXMLElement; ASettings: TSettings);
   public
-    class function LoadSettings(const AFilePath: string): TSettings;
-    class function GetDefaultPath: string;
+    static function LoadSettings(const AFilePath: string): TSettings;
+    static function GetDefaultPath: string;
   end;
 
 implementation
@@ -52,9 +50,8 @@ implementation
 
 constructor TSettings.Create;
 begin
-  inherited Create;
-  FRepositories := TRepositoryList.Create;
-  FRepositories.FreeObjects := True;
+  inherited Create();
+  FRepositories := TRepositoryList.Create();
   FOfflineMode := False;
   FConnectTimeout := 30;
   FReadTimeout := 60;
@@ -62,109 +59,94 @@ end;
 
 destructor TSettings.Destroy;
 begin
-  FRepositories.Free;
-  inherited Destroy;
+  FRepositories.Free();
+  inherited Destroy();
 end;
 
 { TSettingsLoader }
 
-class function TSettingsLoader.GetNodeText(AParent: TDOMNode;
+static function TSettingsLoader.GetNodeText(AParent: TXMLElement;
   const ATagName: string; const ADefault: string): string;
 var
-  Node: TDOMNode;
+  S: string;
 begin
   Result := ADefault;
-  if not Assigned(AParent) then
+  if AParent = nil then
     Exit;
-  Node := AParent.FindNode(UnicodeString(ATagName));
-  if Assigned(Node) and Assigned(Node.FirstChild) then
-    Result := Trim(string(Node.TextContent));
+  S := Trim(AParent.ChildText(ATagName));
+  if S <> '' then
+    Result := S;
 end;
 
-class procedure TSettingsLoader.ParseRepositories(ANode: TDOMNode;
+static procedure TSettingsLoader.ParseRepositories(ANode: TXMLElement;
   ASettings: TSettings);
 var
-  RepoNode: TDOMNode;
+  Repo: TXMLElement;
   Id, Url: string;
 begin
-  if not Assigned(ANode) then
+  if ANode = nil then
     Exit;
 
-  RepoNode := ANode.FirstChild;
-  while Assigned(RepoNode) do
+  for Repo in ANode.Elements('repository') do
   begin
-    if RepoNode.NodeName = 'repository' then
-    begin
-      Id := GetNodeText(RepoNode, 'id');
-      Url := GetNodeText(RepoNode, 'url');
-      if (Id <> '') and (Url <> '') then
-        ASettings.Repositories.Add(TRepositoryInfo.Create(Id, Url));
-    end;
-    RepoNode := RepoNode.NextSibling;
+    Id := GetNodeText(Repo, 'id');
+    Url := GetNodeText(Repo, 'url');
+    if (Id <> '') and (Url <> '') then
+      ASettings.Repositories.Add(TRepositoryInfo.Create(Id, Url));
   end;
 end;
 
-class procedure TSettingsLoader.ParseHttp(ANode: TDOMNode;
+{ AValue as a whole number in AResult; False when it is not one. }
+function TryParseInt(const AValue: string; out AResult: Int): Boolean;
+begin
+  AResult := StrToIntDef(AValue, Low(Int));
+  Result := (AResult <> Low(Int)) or (Trim(AValue) = IntToStr(Low(Int)));
+end;
+
+static procedure TSettingsLoader.ParseHttp(ANode: TXMLElement;
   ASettings: TSettings);
 var
   Value: string;
-  IntValue: Integer;
+  IntValue: Int;
 begin
-  if not Assigned(ANode) then
+  if ANode = nil then
     Exit;
 
   Value := GetNodeText(ANode, 'connectTimeout');
-  if (Value <> '') and TryStrToInt(Value, IntValue) then
+  if (Value <> '') and TryParseInt(Value, IntValue) then
     ASettings.ConnectTimeout := IntValue;
 
   Value := GetNodeText(ANode, 'readTimeout');
-  if (Value <> '') and TryStrToInt(Value, IntValue) then
+  if (Value <> '') and TryParseInt(Value, IntValue) then
     ASettings.ReadTimeout := IntValue;
 end;
 
-class function TSettingsLoader.LoadSettings(const AFilePath: string): TSettings;
+static function TSettingsLoader.LoadSettings(const AFilePath: string): TSettings;
 var
   Doc: TXMLDocument;
-  RootNode, Node: TDOMNode;
-  OfflineStr: string;
+  Root: TXMLElement;
 begin
-  Result := TSettings.Create;
+  Result := TSettings.Create();
 
   if not FileExists(AFilePath) then
     Exit;
 
-  Doc := nil;
-  try
-    try
-      ReadXMLFile(Doc, AFilePath);
+  Doc := GetXML(ReadFile(AFilePath));
+  Root := Doc.Root;
+  if Root = nil then
+    Exit;
 
-      RootNode := Doc.DocumentElement;
-      if not Assigned(RootNode) then
-        Exit;
+  ParseRepositories(Root.Find('repositories'), Result);
 
-      Node := RootNode.FindNode('repositories');
-      if Assigned(Node) then
-        ParseRepositories(Node, Result);
+  if LowerCase(GetNodeText(Root, 'offlineMode')) = 'true' then
+    Result.OfflineMode := True;
 
-      OfflineStr := LowerCase(GetNodeText(RootNode, 'offlineMode'));
-      if OfflineStr = 'true' then
-        Result.OfflineMode := True;
-
-      Node := RootNode.FindNode('http');
-      if Assigned(Node) then
-        ParseHttp(Node, Result);
-    finally
-      Doc.Free;
-    end;
-  except
-    Result.Free;
-    raise;
-  end;
+  ParseHttp(Root.Find('http'), Result);
 end;
 
-class function TSettingsLoader.GetDefaultPath: string;
+static function TSettingsLoader.GetDefaultPath: string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetUserDir) + '.pasbuild' +
+  Result := GetUserDir() + '.pasbuild' +
     DirectorySeparator + 'settings.xml';
 end;
 

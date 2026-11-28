@@ -10,8 +10,6 @@
 
 unit PasBuild.Remote.Registry;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -35,8 +33,8 @@ type
 
     function GetEffectiveRepositories: TRepositoryList;
 
-    class function GetNamePrefix(const AName: string): string;
-    class function BuildManifestUrl(const ABaseUrl, AName, AVersion: string): string;
+    static function GetNamePrefix(const AName: string): string;
+    static function BuildManifestUrl(const ABaseUrl, AName, AVersion: string): string;
   end;
 
 implementation
@@ -46,7 +44,7 @@ implementation
 constructor TRegistryManager.Create(AProjectRepositories: TRepositoryList;
   ASettings: TSettings; const AEnvRegistryUrl: string);
 begin
-  inherited Create;
+  inherited Create();
   FProjectRepositories := AProjectRepositories;
   FSettings := ASettings;
   FEnvRegistryUrl := AEnvRegistryUrl;
@@ -54,10 +52,9 @@ end;
 
 function TRegistryManager.GetEffectiveRepositories: TRepositoryList;
 var
-  I: Integer;
+  I: Int;
 begin
-  Result := TRepositoryList.Create;
-  Result.FreeObjects := True;
+  Result := TRepositoryList.Create();
 
   if Assigned(FProjectRepositories) and (FProjectRepositories.Count > 0) then
   begin
@@ -84,17 +81,17 @@ begin
   Result.Add(TRepositoryInfo.Create(DEFAULT_REGISTRY_ID, DEFAULT_REGISTRY_URL));
 end;
 
-class function TRegistryManager.GetNamePrefix(const AName: string): string;
+static function TRegistryManager.GetNamePrefix(const AName: string): string;
 begin
   if Length(AName) >= 2 then
-    Result := LowerCase(Copy(AName, 1, 2))
+    Result := LowerCase(Copy(AName, 0, 2))
   else if Length(AName) = 1 then
     Result := LowerCase(AName) + '_'
   else
     Result := '__';
 end;
 
-class function TRegistryManager.BuildManifestUrl(const ABaseUrl, AName,
+static function TRegistryManager.BuildManifestUrl(const ABaseUrl, AName,
   AVersion: string): string;
 var
   Base: string;

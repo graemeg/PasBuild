@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.Clean;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils,
+  Classes, SysUtils, StrUtils, IO.Files,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Utils;
@@ -26,49 +24,21 @@ type
   protected
     function GetName: string; override;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
   end;
 
 implementation
 
-{ Helper function to recursively delete directory }
-function DeleteDirectory(const DirName: string): Boolean;
-var
-  SearchRec: TSearchRec;
-  FilePath: string;
+{ Delete DirName and everything below it; False when something could not
+  be deleted. }
+function DeleteOutputTree(const DirName: string): Boolean;
 begin
   Result := True;
-
-  if FindFirst(IncludeTrailingPathDelimiter(DirName) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FilePath := IncludeTrailingPathDelimiter(DirName) + SearchRec.Name;
-
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-          begin
-            // Recursively delete subdirectory
-            if not DeleteDirectory(FilePath) then
-              Result := False;
-          end
-          else
-          begin
-            // Delete file
-            if not DeleteFile(FilePath) then
-              Result := False;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+  try
+    DeleteTree(DirName);
+  except
+    Result := False;
   end;
-
-  // Remove the directory itself
-  if Result then
-    Result := RemoveDir(DirName);
 end;
 
 { TCleanCommand }
@@ -78,7 +48,7 @@ begin
   Result := 'clean';
 end;
 
-function TCleanCommand.Execute: Integer;
+function TCleanCommand.Execute: Int;
 var
   OutputDir: string;
   ProjectRoot: string;
@@ -94,18 +64,18 @@ begin
   OutputDir := TUtils.NormalizePath(OutputDir);
 
   // Get project root (current directory)
-  ProjectRoot := GetCurrentDir;
+  ProjectRoot := TUtils.CurrentDir();
 
   // Build full path to output directory (if relative)
   // Check if path is relative (doesn't start with / or drive letter)
   if not ((Length(OutputDir) > 0) and
-          ((OutputDir[1] = DirectorySeparator) or
-           ((Length(OutputDir) > 1) and (OutputDir[2] = ':')))) then
+          ((OutputDir[0] = Ord('/')) or (OutputDir[0] = Ord(DirectorySeparator[0])) or
+           ((Length(OutputDir) > 1) and (OutputDir[1] = Ord(':'))))) then
     OutputDir := IncludeTrailingPathDelimiter(ProjectRoot) + OutputDir;
 
   // Safety check: only delete if it's the configured output directory
   // and it's under the project root
-  if not AnsiStartsText(ProjectRoot, OutputDir) then
+  if not StartsText(ProjectRoot, OutputDir) then
   begin
     TUtils.LogError('Safety check failed: Output directory is outside project root');
     TUtils.LogError('Project root: ' + ProjectRoot);
@@ -135,7 +105,7 @@ begin
 
   // Delete the directory
   try
-    if not DeleteDirectory(OutputDir) then
+    if not DeleteOutputTree(OutputDir) then
     begin
       TUtils.LogError('Failed to delete directory: ' + OutputDir);
       Result := 1;

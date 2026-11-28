@@ -10,11 +10,11 @@
 
 unit PasBuild.ModuleDiscovery;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  PasBuild.Utils,
+  StrUtils,
   Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Config;
@@ -23,10 +23,10 @@ type
   { Module discovery and resolution }
   TModuleDiscoverer = class
   private
-    class function ResolvePath(const ABaseDir, ARelativePath: string): string;
-    class function IsPathWithinTree(const APath, ATreeRoot: string): Boolean;
-    class procedure InheritProfiles(const AParentConfig, AChildConfig: TProjectConfig);
-    class procedure DiscoverModulesRecursive(
+    static function ResolvePath(const ABaseDir, ARelativePath: string): string;
+    static function IsPathWithinTree(const APath, ATreeRoot: string): Boolean;
+    static procedure InheritProfiles(const AParentConfig, AChildConfig: TProjectConfig);
+    static procedure DiscoverModulesRecursive(
       const AAggregatorConfig: TProjectConfig;
       const AAggregatorDir: string;
       const ARootDir: string;
@@ -36,7 +36,7 @@ type
       AForceAll: Boolean
     );
   public
-    class function DiscoverModules(const AAggregatorPath: string;
+    static function DiscoverModules(const AAggregatorPath: string;
     AForceAll: Boolean = False): TModuleRegistry;
   end;
 
@@ -44,12 +44,12 @@ implementation
 
 { TModuleDiscoverer }
 
-class function TModuleDiscoverer.ResolvePath(const ABaseDir, ARelativePath: string): string;
+static function TModuleDiscoverer.ResolvePath(const ABaseDir, ARelativePath: string): string;
 var
   NormalizedPath: string;
 begin
   { Normalize path separators to platform-specific }
-  NormalizedPath := StringReplace(ARelativePath, '/', PathDelim, [rfReplaceAll]);
+  NormalizedPath := ReplaceAll(ARelativePath, '/', DirectorySeparator);
 
   { Expand relative path from base directory }
   Result := ExpandFileName(IncludeTrailingPathDelimiter(ABaseDir) + NormalizedPath);
@@ -58,7 +58,7 @@ begin
   Result := ExpandFileName(Result);
 end;
 
-class function TModuleDiscoverer.IsPathWithinTree(const APath, ATreeRoot: string): Boolean;
+static function TModuleDiscoverer.IsPathWithinTree(const APath, ATreeRoot: string): Boolean;
 var
   NormalizedPath, NormalizedRoot: string;
 begin
@@ -67,13 +67,13 @@ begin
   NormalizedRoot := IncludeTrailingPathDelimiter(ExpandFileName(ATreeRoot));
 
   { Check if path starts with root }
-  Result := Pos(NormalizedRoot, NormalizedPath) = 1;
+  Result := Pos(NormalizedRoot, NormalizedPath) = 0;
 end;
 
-class procedure TModuleDiscoverer.InheritProfiles(
+static procedure TModuleDiscoverer.InheritProfiles(
   const AParentConfig, AChildConfig: TProjectConfig);
 var
-  I, J: Integer;
+  I, J: Int;
   ParentProfile, ChildProfile: TProfile;
 begin
   for I := 0 to AParentConfig.Profiles.Count - 1 do
@@ -82,7 +82,7 @@ begin
     { Only inherit if child does not already define a profile with this id }
     if AChildConfig.Profiles.FindById(ParentProfile.Id) = nil then
     begin
-      ChildProfile := TProfile.Create;
+      ChildProfile := TProfile.Create();
       ChildProfile.Id := ParentProfile.Id;
       for J := 0 to ParentProfile.Defines.Count - 1 do
         ChildProfile.Defines.Add(ParentProfile.Defines[J]);
@@ -93,7 +93,7 @@ begin
   end;
 end;
 
-class procedure TModuleDiscoverer.DiscoverModulesRecursive(
+static procedure TModuleDiscoverer.DiscoverModulesRecursive(
   const AAggregatorConfig: TProjectConfig;
   const AAggregatorDir: string;
   const ARootDir: string;
@@ -103,7 +103,7 @@ class procedure TModuleDiscoverer.DiscoverModulesRecursive(
   AForceAll: Boolean
 );
 var
-  I: Integer;
+  I: Int;
   ModulePath: string;
   AbsoluteModulePath: string;
   ModuleProjectXml: string;
@@ -152,11 +152,11 @@ begin
     InheritProfiles(AAggregatorConfig, ModuleConfig);
 
     { Create module info }
-    ModuleInfo := TModuleInfo.Create;
+    ModuleInfo := TModuleInfo.Create();
     ModuleInfo.Name := ModuleConfig.Name;
     ModuleInfo.Path := AbsoluteModulePath;
     ModuleInfo.Config := ModuleConfig;  { Assign config (owned by ModuleInfo) }
-    ModuleInfo.UnitsDirectory := IncludeTrailingPathDelimiter(AbsoluteModulePath) + 'target' + PathDelim + 'units';
+    ModuleInfo.UnitsDirectory := IncludeTrailingPathDelimiter(AbsoluteModulePath) + 'target' + DirectorySeparator + 'units';
 
     { Register in registry }
     ARegistry.RegisterModule(ModuleInfo);
@@ -180,19 +180,19 @@ begin
   end;
 end;
 
-class function TModuleDiscoverer.DiscoverModules(const AAggregatorPath: string;
+static function TModuleDiscoverer.DiscoverModules(const AAggregatorPath: string;
   AForceAll: Boolean = False): TModuleRegistry;
 var
   AggregatorConfig: TProjectConfig;
   AggregatorDir: string;
   VisitedAggregators: TStringList;
-  I, J: Integer;
+  I, J: Int;
   ModuleInfo: TModuleInfo;
   DependencyPath: string;
   AbsoluteDependencyPath: string;
   DependencyModuleInfo: TModuleInfo;
 begin
-  Result := TModuleRegistry.Create;
+  Result := TModuleRegistry.Create();
 
   try
     { Load aggregator project.xml }
@@ -205,11 +205,11 @@ begin
       { Get aggregator directory }
       AggregatorDir := ExtractFilePath(AAggregatorPath);
       if AggregatorDir = '' then
-        AggregatorDir := GetCurrentDir;
+        AggregatorDir := TUtils.CurrentDir();
       AggregatorDir := ExpandFileName(AggregatorDir);
 
       { Recursively discover all modules }
-      VisitedAggregators := TStringList.Create;
+      VisitedAggregators := TStringList.Create();
       try
         VisitedAggregators.Add(ExcludeTrailingPathDelimiter(AggregatorDir));  { Seed with root aggregator path }
         DiscoverModulesRecursive(
@@ -222,7 +222,7 @@ begin
           AForceAll
         );
       finally
-        VisitedAggregators.Free;
+        VisitedAggregators.Free();
       end;
 
       { Second pass: Resolve dependencies across all discovered modules }
@@ -254,16 +254,16 @@ begin
           { Update ModuleDependencies with resolved module name (replaces
             raw relative path like "../opdf-lib" with the actual module name
             "opdf-lib") so that install metadata records clean names. }
-          ModuleInfo.Config.ModuleDependencies[J] := DependencyModuleInfo.Name;
+          ModuleInfo.Config.ModuleDependencies.Strings[J] := DependencyModuleInfo.Name;
         end;
       end;
 
     finally
-      AggregatorConfig.Free;
+      AggregatorConfig.Free();
     end;
 
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;

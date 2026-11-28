@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.Resolve;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpjson,
+  Classes, SysUtils, Json.Types,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Dependencies,
@@ -51,7 +49,7 @@ type
       AProfileIds: TStringList; ARegistry: TModuleRegistry;
       const ASelectedModule: string = ''); reintroduce;
 
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
 
     property SelectedModule: string read FSelectedModule write FSelectedModule;
@@ -86,8 +84,7 @@ end;
 function TResolveCommand.GetDependencies: TBuildCommandList;
 begin
   { No prerequisite goals — resolve never compiles anything }
-  Result := TBuildCommandList.Create;
-  Result.FreeObjects := False;
+  Result := TBuildCommandList.Create();
 end;
 
 function TResolveCommand.ProjectTypeToString(AType: TProjectType): string;
@@ -105,7 +102,7 @@ var
   ProfileId: string;
   Profile: TProfile;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
@@ -128,10 +125,10 @@ function TResolveCommand.CollectUnitPaths(AConfig: TProjectConfig;
   AActiveDefines: TStringList): TStringList;
 var
   BasePath: string;
-  I: Integer;
+  I: Int;
   ConditionalPath: TConditionalPath;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
 
   BasePath := TUtils.NormalizePath(AConfig.BuildConfig.SourceDirectory);
@@ -149,7 +146,7 @@ begin
   else
   begin
     { Auto-scan mode: add base source directory first, then scanned subdirs }
-    Result.Free;
+    Result.Free();
     Result := TUtils.ScanForUnitPathsFiltered(
       BasePath,
       AConfig.BuildConfig.UnitPaths,
@@ -177,7 +174,7 @@ begin
   { And, as the compile does, their source directories for a backend that
     compiles dependencies from source (after the units, so cached units
     are found first) }
-  if TUtils.GetCompilerBackend.CompilesDependenciesFromSource then
+  if TUtils.GetCompilerBackend().CompilesDependenciesFromSource() then
     for I := 0 to AConfig.BuildConfig.ResolvedModuleSourcePaths.Count - 1 do
       Result.Add(TUtils.NormalizePath(AConfig.BuildConfig.ResolvedModuleSourcePaths[I]));
 
@@ -191,7 +188,7 @@ function TResolveCommand.CollectIncludePaths(AConfig: TProjectConfig;
 var
   BasePath: string;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
 
   { Always add output directory first (for filtered resource includes) }
@@ -208,7 +205,7 @@ begin
   else
   begin
     { Auto-scan mode }
-    Result.Free;
+    Result.Free();
     if AConfig.BuildConfig.IncludePaths.Count > 0 then
       Result := TUtils.ScanForIncludePathsFiltered(
         BasePath, AConfig.BuildConfig.IncludePaths, AActiveDefines)
@@ -228,50 +225,50 @@ var
   CompilerObj: TJSONObject;
   CmdLine, OutputDir, ProfileId: string;
   Profile: TProfile;
-  I: Integer;
+  I: Int;
 begin
-  CompilerObj := TJSONObject.Create;
-  CompilerObj.Add('executable', TUtils.GetCompilerBackend.Executable);
-  CompilerObj.Add('compilerName', TUtils.GetCompilerBackend.Name);
+  CompilerObj := TJSONObject.Create();
+  CompilerObj.Add('executable', TUtils.GetCompilerBackend().Executable);
+  CompilerObj.Add('compilerName', TUtils.GetCompilerBackend().Name());
 
   { Build the command line — mirrors TCompileCommand.BuildCompilerCommand }
   OutputDir := TUtils.NormalizePath(AConfig.BuildConfig.OutputDirectory);
-  CmdLine := TUtils.GetCompilerBackend.BaseCommand;
+  CmdLine := TUtils.GetCompilerBackend().BaseCommand();
 
   if AConfig.BuildConfig.MainSource <> '' then
   begin
     if AConfig.BuildConfig.ProjectType = ptLibrary then
-      CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.SourceFlag(
+      CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().SourceFlag(
         TUtils.NormalizePath(AConfig.BuildConfig.OutputDirectory + '/bootstrap_program.pas'))
     else
-      CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.SourceFlag(
+      CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().SourceFlag(
         TUtils.NormalizePath(AConfig.BuildConfig.SourceDirectory + '/' + AConfig.BuildConfig.MainSource));
   end;
 
-  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.OutputFlags(
-    OutputDir, AConfig.BuildConfig.ExecutableName + TUtils.GetPlatformExecutableSuffix);
-  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.UnitOutputDirFlag(
+  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().OutputFlags(
+    OutputDir, AConfig.BuildConfig.ExecutableName + TUtils.GetPlatformExecutableSuffix());
+  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().UnitOutputDirFlag(
     OutputDir + DirectorySeparator + 'units');
-  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.IncrementalFlag;
+  CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().IncrementalFlag();
   if (AConfig.BuildConfig.ProjectType = ptLibrary) and
-     (TUtils.GetCompilerBackend.SkipLinkFlag <> '') then
-    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.SkipLinkFlag;
+     (TUtils.GetCompilerBackend().SkipLinkFlag() <> '') then
+    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().SkipLinkFlag();
 
   { Unit paths }
   for I := 0 to AUnitPaths.Count - 1 do
-    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.UnitPathFlag(AUnitPaths[I]);
+    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().UnitPathFlag(AUnitPaths[I]);
 
   { Include paths }
   for I := 0 to AIncludePaths.Count - 1 do
-    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.IncludePathFlag(AIncludePaths[I]);
+    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().IncludePathFlag(AIncludePaths[I]);
 
   { Global defines }
   for I := 0 to AConfig.BuildConfig.Defines.Count - 1 do
-    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.DefineFlag(AConfig.BuildConfig.Defines[I]);
+    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().DefineFlag(AConfig.BuildConfig.Defines[I]);
 
   { Global compiler options }
   for I := 0 to AConfig.BuildConfig.CompilerOptions.Count - 1 do
-    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend.ExtraOptionFlag(AConfig.BuildConfig.CompilerOptions[I]);
+    CmdLine := CmdLine + ' ' + TUtils.GetCompilerBackend().ExtraOptionFlag(AConfig.BuildConfig.CompilerOptions[I]);
 
   { Profile-specific defines and options }
   if Assigned(ProfileIds) then
@@ -296,7 +293,7 @@ end;
 procedure TResolveCommand.AddModuleDependencies(ADepsArr: TJSONArray;
   AModule: TModuleInfo);
 var
-  I: Integer;
+  I: Int;
   DepName: string;
   DepModule: TModuleInfo;
   DepObj: TJSONObject;
@@ -310,7 +307,7 @@ begin
   begin
     DepName := AModule.Dependencies[I];
     DepModule := FRegistry.FindModuleByName(DepName);
-    DepObj := TJSONObject.Create;
+    DepObj := TJSONObject.Create();
     DepObj.Add('name', DepName);
     if Assigned(DepModule) and Assigned(DepModule.Config) then
     begin
@@ -333,7 +330,7 @@ procedure TResolveCommand.AddResolveData(AResult: TJSONObject;
   AConfig: TProjectConfig; const AProjectDir: string; AModule: TModuleInfo);
 var
   ActiveDefines, UnitPathsList, IncludePathsList: TStringList;
-  I: Integer;
+  I: Int;
   Arr: TJSONArray;
   DepObj, OutputObj, TestObj, DirsObj: TJSONObject;
   OutputDir: string;
@@ -348,38 +345,38 @@ begin
         AddCompilerSection(AResult, AConfig, ActiveDefines, UnitPathsList, IncludePathsList);
 
         { Defines array }
-        Arr := TJSONArray.Create;
+        Arr := TJSONArray.Create();
         for I := 0 to ActiveDefines.Count - 1 do
           Arr.Add(ActiveDefines[I]);
         AResult.Add('defines', Arr);
 
         { Unit paths array }
-        Arr := TJSONArray.Create;
+        Arr := TJSONArray.Create();
         for I := 0 to UnitPathsList.Count - 1 do
           Arr.Add(UnitPathsList[I]);
         AResult.Add('unitPaths', Arr);
 
         { Include paths array }
-        Arr := TJSONArray.Create;
+        Arr := TJSONArray.Create();
         for I := 0 to IncludePathsList.Count - 1 do
           Arr.Add(IncludePathsList[I]);
         AResult.Add('includePaths', Arr);
       finally
-        IncludePathsList.Free;
+        IncludePathsList.Free();
       end;
     finally
-      UnitPathsList.Free;
+      UnitPathsList.Free();
     end;
   finally
-    ActiveDefines.Free;
+    ActiveDefines.Free();
   end;
 
   { Dependencies — module deps first, then external }
-  Arr := TJSONArray.Create;
+  Arr := TJSONArray.Create();
   AddModuleDependencies(Arr, AModule);
   for I := 0 to AConfig.Dependencies.Count - 1 do
   begin
-    DepObj := TJSONObject.Create;
+    DepObj := TJSONObject.Create();
     DepObj.Add('name', AConfig.Dependencies[I].Name);
     DepObj.Add('version', AConfig.Dependencies[I].Version);
     DepObj.Add('type', 'external');
@@ -390,13 +387,13 @@ begin
   { Test section }
   if AConfig.TestConfig.TestSource <> '' then
   begin
-    TestObj := TJSONObject.Create;
+    TestObj := TJSONObject.Create();
     TestObj.Add('testSource', AConfig.TestConfig.TestSource);
     AResult.Add('test', TestObj);
   end;
 
   { Directories section — resolved conventional directory locations }
-  DirsObj := TJSONObject.Create;
+  DirsObj := TJSONObject.Create();
   DirsObj.Add('source', AConfig.BuildConfig.SourceDirectory);
   DirsObj.Add('testSource', AConfig.TestConfig.SourceDirectory);
   DirsObj.Add('resources', AConfig.ResourcesConfig.Directory);
@@ -404,14 +401,14 @@ begin
   AResult.Add('directories', DirsObj);
 
   { Output section }
-  OutputObj := TJSONObject.Create;
+  OutputObj := TJSONObject.Create();
   OutputDir := TUtils.NormalizePath(AConfig.BuildConfig.OutputDirectory);
   OutputObj.Add('directory', OutputDir);
   OutputObj.Add('unitDirectory', OutputDir + DirectorySeparator + 'units');
   if (AConfig.BuildConfig.ProjectType = ptApplication) and
      (AConfig.BuildConfig.ExecutableName <> '') then
     OutputObj.Add('executable', OutputDir + DirectorySeparator +
-      AConfig.BuildConfig.ExecutableName + TUtils.GetPlatformExecutableSuffix);
+      AConfig.BuildConfig.ExecutableName + TUtils.GetPlatformExecutableSuffix());
   AResult.Add('output', OutputObj);
 end;
 
@@ -420,12 +417,12 @@ function TResolveCommand.BuildSingleModuleJSON(AConfig: TProjectConfig;
 var
   ProjectObj: TJSONObject;
   Arr: TJSONArray;
-  I: Integer;
+  I: Int;
 begin
-  Result := TJSONObject.Create;
+  Result := TJSONObject.Create();
 
   { Project section }
-  ProjectObj := TJSONObject.Create;
+  ProjectObj := TJSONObject.Create();
   ProjectObj.Add('name', AConfig.Name);
   if AConfig.Version <> '' then
     ProjectObj.Add('version', AConfig.Version);
@@ -439,14 +436,14 @@ begin
   Result.Add('project', ProjectObj);
 
   { Active profiles }
-  Arr := TJSONArray.Create;
+  Arr := TJSONArray.Create();
   if Assigned(ProfileIds) then
     for I := 0 to ProfileIds.Count - 1 do
       Arr.Add(ProfileIds[I]);
   Result.Add('activeProfiles', Arr);
 
   { Available profiles }
-  Arr := TJSONArray.Create;
+  Arr := TJSONArray.Create();
   for I := 0 to AConfig.Profiles.Count - 1 do
     Arr.Add(AConfig.Profiles[I].Id);
   Result.Add('availableProfiles', Arr);
@@ -476,13 +473,13 @@ begin
           TUtils.LogWarning(E.Message);
       end;
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
   end;
 
   { Change to module directory so auto-scan finds source files }
   if DirectoryExists(AModule.Path) then
-    ChDir(AModule.Path);
+    SetCurrentDir(AModule.Path);
 end;
 
 function TResolveCommand.BuildResolveJSON: TJSONObject;
@@ -491,20 +488,20 @@ var
   ModulesArr, BuildOrderArr: TJSONArray;
   ModuleObj: TJSONObject;
   Arr: TJSONArray;
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
   FoundModule: TModuleInfo;
-  BuildOrder: TList;
+  BuildOrder: TList<TModuleInfo>;
   SavedDir: string;
 begin
-  SavedDir := GetCurrentDir;
+  SavedDir := TUtils.CurrentDir();
 
   if (FRegistry <> nil) and (FSelectedModule = '') then
   begin
     { Multi-module aggregator output }
-    Result := TJSONObject.Create;
+    Result := TJSONObject.Create();
 
-    ProjectObj := TJSONObject.Create;
+    ProjectObj := TJSONObject.Create();
     ProjectObj.Add('name', Config.Name);
     if Config.Version <> '' then
       ProjectObj.Add('version', Config.Version);
@@ -513,22 +510,22 @@ begin
     Result.Add('project', ProjectObj);
 
     { Active profiles }
-    Arr := TJSONArray.Create;
+    Arr := TJSONArray.Create();
     if Assigned(ProfileIds) then
       for I := 0 to ProfileIds.Count - 1 do
         Arr.Add(ProfileIds[I]);
     Result.Add('activeProfiles', Arr);
 
     { Available profiles }
-    Arr := TJSONArray.Create;
+    Arr := TJSONArray.Create();
     for I := 0 to Config.Profiles.Count - 1 do
       Arr.Add(Config.Profiles[I].Id);
     Result.Add('availableProfiles', Arr);
 
     { Build order and modules }
-    BuildOrder := FRegistry.GetBuildOrder;
+    BuildOrder := FRegistry.GetBuildOrder();
     try
-      BuildOrderArr := TJSONArray.Create;
+      BuildOrderArr := TJSONArray.Create();
       for I := 0 to BuildOrder.Count - 1 do
       begin
         Module := TModuleInfo(BuildOrder[I]);
@@ -537,14 +534,14 @@ begin
       Result.Add('buildOrder', BuildOrderArr);
 
       { Modules array — each module gets full resolve data }
-      ModulesArr := TJSONArray.Create;
+      ModulesArr := TJSONArray.Create();
       for I := 0 to BuildOrder.Count - 1 do
       begin
         Module := TModuleInfo(BuildOrder[I]);
         if Assigned(Module.Config) then
         begin
           ResolveAndChDir(Module);
-          ModuleObj := TJSONObject.Create;
+          ModuleObj := TJSONObject.Create();
           ModuleObj.Add('name', Module.Config.Name);
           ModuleObj.Add('projectType',
             ProjectTypeToString(Module.Config.BuildConfig.ProjectType));
@@ -555,13 +552,13 @@ begin
             ModuleObj.Add('executableName', Module.Config.BuildConfig.ExecutableName);
           AddResolveData(ModuleObj, Module.Config, Module.Path, Module);
           ModulesArr.Add(ModuleObj);
-          ChDir(SavedDir);
+          SetCurrentDir(SavedDir);
         end;
       end;
       Result.Add('modules', ModulesArr);
     finally
-      BuildOrder.Free;
-      ChDir(SavedDir);
+      BuildOrder.Free();
+      SetCurrentDir(SavedDir);
     end;
   end
   else if (FRegistry <> nil) and (FSelectedModule <> '') then
@@ -588,23 +585,23 @@ begin
     try
       Result := BuildSingleModuleJSON(FoundModule.Config, FoundModule.Path, FoundModule);
     finally
-      ChDir(SavedDir);
+      SetCurrentDir(SavedDir);
     end;
   end
   else
   begin
     { Single-module output }
-    Result := BuildSingleModuleJSON(Config, GetCurrentDir);
+    Result := BuildSingleModuleJSON(Config, TUtils.CurrentDir());
   end;
 end;
 
-function TResolveCommand.Execute: Integer;
+function TResolveCommand.Execute: Int;
 var
   JSON: TJSONObject;
 begin
   Result := 0;
 
-  JSON := BuildResolveJSON;
+  JSON := BuildResolveJSON();
   if JSON = nil then
   begin
     if FSelectedModule <> '' then
@@ -615,9 +612,9 @@ begin
 
   try
     { Write JSON to stdout }
-    WriteLn(JSON.FormatJSON);
+    WriteLn(JSON.FormatJSON());
   finally
-    JSON.Free;
+    JSON.Free();
   end;
 end;
 

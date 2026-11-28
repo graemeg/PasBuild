@@ -10,8 +10,6 @@
 
 unit PasBuild.Dependencies;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -29,8 +27,8 @@ type
   { Resolves external dependencies from the local repository, with remote fallback }
   TDependencyResolver = class
   private
-    class var GOfflineMode: Boolean;
-    class var GForceFetch: Boolean;
+    static var GOfflineMode: Boolean;
+    static var GForceFetch: Boolean;
   private
     FVerbose: Boolean;
     FOfflineMode: Boolean;
@@ -55,20 +53,20 @@ type
 
     { Set once at startup from parsed CLI arguments; every resolver created
       via CreateConfigured picks these up }
-    class procedure ConfigureGlobal(AOfflineMode, AForceFetch: Boolean);
+    static procedure ConfigureGlobal(AOfflineMode, AForceFetch: Boolean);
 
     { Create a resolver wired with the global CLI flags, user settings.xml
       and the project's <repositories>. The resolver owns the loaded settings.
       AProjectRepositories is a borrowed reference (owned by TProjectConfig). }
-    class function CreateConfigured(
-      AProjectRepositories: TRepositoryList): TDependencyResolver;
-    class function CreateConfigured(AProjectRepositories: TRepositoryList;
-      const ASettingsPath: string): TDependencyResolver;
+    static function CreateConfigured(
+      AProjectRepositories: TRepositoryList): TDependencyResolver; overload;
+    static function CreateConfigured(AProjectRepositories: TRepositoryList;
+      const ASettingsPath: string): TDependencyResolver; overload;
 
     { Raise EDependencyError unless the fetched manifest declares exactly
       the requested package name and version — a mismatch indicates a
       corrupt or hostile registry entry }
-    class procedure VerifyManifestIdentity(AManifest: TReleaseManifest;
+    static procedure VerifyManifestIdentity(AManifest: TReleaseManifest;
       const ARequestedName, ARequestedVersion: string);
 
     procedure ResolveDependencies(AConfig: TProjectConfig);
@@ -91,15 +89,15 @@ uses
 
 constructor TDependencyResolver.Create;
 begin
-  inherited Create;
-  FVisited := TStringList.Create;
+  inherited Create();
+  FVisited := TStringList.Create();
   FVisited.Sorted := True;
   FVisited.Duplicates := dupIgnore;
   FVerbose := False;
   FOfflineMode := False;
   FForceFetch := False;
   FOwnsSettings := False;
-  FRepository := TLocalRepository.Create;
+  FRepository := TLocalRepository.Create();
   FSettings := nil;
   FProjectRepositories := nil;
 end;
@@ -107,30 +105,30 @@ end;
 destructor TDependencyResolver.Destroy;
 begin
   if FOwnsSettings then
-    FSettings.Free;
-  FRepository.Free;
-  FVisited.Free;
-  inherited Destroy;
+    FSettings.Free();
+  FRepository.Free();
+  FVisited.Free();
+  inherited Destroy();
 end;
 
-class procedure TDependencyResolver.ConfigureGlobal(AOfflineMode,
+static procedure TDependencyResolver.ConfigureGlobal(AOfflineMode,
   AForceFetch: Boolean);
 begin
   GOfflineMode := AOfflineMode;
   GForceFetch := AForceFetch;
 end;
 
-class function TDependencyResolver.CreateConfigured(
+static function TDependencyResolver.CreateConfigured(
   AProjectRepositories: TRepositoryList): TDependencyResolver;
 begin
-  Result := CreateConfigured(AProjectRepositories, TSettingsLoader.GetDefaultPath);
+  Result := CreateConfigured(AProjectRepositories, TSettingsLoader.GetDefaultPath());
 end;
 
-class function TDependencyResolver.CreateConfigured(
+static function TDependencyResolver.CreateConfigured(
   AProjectRepositories: TRepositoryList;
   const ASettingsPath: string): TDependencyResolver;
 begin
-  Result := TDependencyResolver.Create;
+  Result := TDependencyResolver.Create();
   try
     try
       Result.FSettings := TSettingsLoader.LoadSettings(ASettingsPath);
@@ -144,7 +142,7 @@ begin
     Result.FOfflineMode := GOfflineMode or Result.FSettings.OfflineMode;
     Result.FForceFetch := GForceFetch;
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
@@ -155,16 +153,16 @@ var
   Manager: TRegistryManager;
   Repos: TRepositoryList;
   Client: TRemoteClient;
-  ConnTimeout, ReadTimeout: Integer;
+  ConnTimeout, ReadTimeout: Int;
   EnvUrl, ManifestUrl, XmlContent: string;
-  I: Integer;
+  I: Int;
 begin
   Result := nil;
   EnvUrl := GetEnvironmentVariable('PASBUILD_REGISTRY_URL');
 
   Manager := TRegistryManager.Create(FProjectRepositories, FSettings, EnvUrl);
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       if Assigned(FSettings) then
       begin
@@ -221,17 +219,17 @@ begin
           end;
         end;
       finally
-        Client.Free;
+        Client.Free();
       end;
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
+    Manager.Free();
   end;
 end;
 
-class procedure TDependencyResolver.VerifyManifestIdentity(
+static procedure TDependencyResolver.VerifyManifestIdentity(
   AManifest: TReleaseManifest;
   const ARequestedName, ARequestedVersion: string);
 begin
@@ -251,7 +249,7 @@ var
   Builder: TRemoteBuilder;
   CompilerName, CompilerVersion, MinVer, UnitsPath: string;
   CompilerList, ResolveStack, StackEntry: string;
-  ConnTimeout, ReadTimeout, I: Integer;
+  ConnTimeout, ReadTimeout, I: Int;
 begin
   Result := False;
 
@@ -273,8 +271,8 @@ begin
   try
     VerifyManifestIdentity(Manifest, AName, AVersion);
 
-    CompilerName := TUtils.DetectCompilerName;
-    CompilerVersion := TUtils.DetectCompilerVersion;
+    CompilerName := TUtils.DetectCompilerName();
+    CompilerVersion := TUtils.DetectCompilerVersion();
 
     if not Manifest.IsCompatibleWith(CompilerName) then
     begin
@@ -325,7 +323,7 @@ begin
       Builder.Verbose := FVerbose;
       Builder.BuildAndInstall(Manifest);
     finally
-      Builder.Free;
+      Builder.Free();
     end;
 
     // The subprocess reported success, but it may have installed under a
@@ -344,7 +342,7 @@ begin
     AddSourcePaths(AName, AVersion, ATargetId);
     Result := True;
   finally
-    Manifest.Free;
+    Manifest.Free();
   end;
 end;
 
@@ -352,7 +350,7 @@ procedure TDependencyResolver.AddSourcePaths(const AName, AVersion, ATargetId: s
 var
   Root: string;
   SubDirs: TStringList;
-  I: Integer;
+  I: Int;
 begin
   if FSourcePaths = nil then
     Exit;
@@ -367,7 +365,7 @@ begin
       if FSourcePaths.IndexOf(SubDirs[I]) < 0 then
         FSourcePaths.Add(SubDirs[I]);
   finally
-    SubDirs.Free;
+    SubDirs.Free();
   end;
 end;
 
@@ -376,7 +374,7 @@ procedure TDependencyResolver.ResolveOne(const AName, AVersion, ATargetId: strin
 var
   Key, UnitsPath: string;
   Metadata: TArtifactMetadata;
-  I: Integer;
+  I: Int;
   Targets: TStringList;
   LocalExists: Boolean;
 begin
@@ -408,7 +406,7 @@ begin
           AResolvedPaths
         );
     finally
-      Metadata.Free;
+      Metadata.Free();
     end;
     Exit;
   end;
@@ -429,7 +427,7 @@ begin
           'Run "pasbuild install" in the dependency project first.',
           [AName, AVersion]);
     finally
-      Targets.Free;
+      Targets.Free();
     end;
   end;
 
@@ -449,14 +447,14 @@ begin
         'Run "pasbuild install" in the dependency project first.',
         [AName, AVersion]);
   finally
-    Targets.Free;
+    Targets.Free();
   end;
 end;
 
 procedure TDependencyResolver.ResolveDependencies(AConfig: TProjectConfig);
 var
   TargetId: string;
-  I: Integer;
+  I: Int;
 begin
   if AConfig.Dependencies.Count = 0 then
     Exit;
@@ -467,10 +465,10 @@ begin
     TUtils.LogInfo('Resolving ' + IntToStr(AConfig.Dependencies.Count) +
                    ' external dependencies...');
 
-  TargetId := TUtils.GetTargetQuadruplet;
+  TargetId := TUtils.GetTargetQuadruplet();
 
   // Clear visited set for this resolution run
-  FVisited.Clear;
+  FVisited.Clear();
   FSourcePaths := AConfig.BuildConfig.ResolvedModuleSourcePaths;
   try
     // Resolve each declared dependency

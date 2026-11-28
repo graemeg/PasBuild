@@ -10,12 +10,10 @@
 
 unit PasBuild.Command;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fgl,
+  Classes, SysUtils, Generics.Collections,
   PasBuild.Types;
 
 type
@@ -23,7 +21,7 @@ type
   TBuildCommand = class;
 
   { Command list type }
-  TBuildCommandList = specialize TFPGObjectList<TBuildCommand>;
+  TBuildCommandList = TList<TBuildCommand>;
 
   { Abstract base command - Command Pattern }
   TBuildCommand = class
@@ -37,7 +35,7 @@ type
     destructor Destroy; override;
 
     { Execute the command }
-    function Execute: Integer; virtual; abstract;
+    function Execute: Int; virtual; abstract;
 
     { Get command dependencies (goals that must run first) }
     function GetDependencies: TBuildCommandList; virtual;
@@ -59,10 +57,10 @@ type
     destructor Destroy; override;
 
     { Execute a command and all its dependencies }
-    function Execute(ACommand: TBuildCommand): Integer;
+    function Execute(ACommand: TBuildCommand): Int;
 
     { Execute a list of commands in order }
-    function ExecuteAll(ACommands: TBuildCommandList): Integer;
+    function ExecuteAll(ACommands: TBuildCommandList): Int;
   end;
 
 implementation
@@ -74,9 +72,9 @@ uses
 
 constructor TBuildCommand.Create(AConfig: TProjectConfig; AProfileIds: TStringList);
 begin
-  inherited Create;
+  inherited Create();
   FConfig := AConfig;
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
   if Assigned(AProfileIds) then
     FProfileIds.AddStrings(AProfileIds);
   FVerbose := False;
@@ -84,31 +82,30 @@ end;
 
 destructor TBuildCommand.Destroy;
 begin
-  FProfileIds.Free;
-  inherited Destroy;
+  FProfileIds.Free();
+  inherited Destroy();
 end;
 
 function TBuildCommand.GetDependencies: TBuildCommandList;
 begin
   // Default: no dependencies
-  Result := TBuildCommandList.Create;
-  Result.FreeObjects := False; // Dependencies are owned elsewhere
+  Result := TBuildCommandList.Create();
 end;
 
 { TCommandExecutor }
 
 constructor TCommandExecutor.Create;
 begin
-  inherited Create;
-  FExecutedCommands := TStringList.Create;
+  inherited Create();
+  FExecutedCommands := TStringList.Create();
   FExecutedCommands.Sorted := True;
   FExecutedCommands.Duplicates := dupIgnore;
 end;
 
 destructor TCommandExecutor.Destroy;
 begin
-  FExecutedCommands.Free;
-  inherited Destroy;
+  FExecutedCommands.Free();
+  inherited Destroy();
 end;
 
 function TCommandExecutor.HasExecuted(const ACommandName: string): Boolean;
@@ -121,11 +118,11 @@ begin
   FExecutedCommands.Add(ACommandName);
 end;
 
-function TCommandExecutor.Execute(ACommand: TBuildCommand): Integer;
+function TCommandExecutor.Execute(ACommand: TBuildCommand): Int;
 var
   Dependencies: TBuildCommandList;
   Dependency: TBuildCommand;
-  I: Integer;
+  I: Int;
 begin
   Result := 0;
 
@@ -137,29 +134,22 @@ begin
   end;
 
   // Execute dependencies first
-  Dependencies := ACommand.GetDependencies;
-  try
-    for Dependency in Dependencies do
+  // The dependency commands are released with their list (ARC)
+  Dependencies := ACommand.GetDependencies();
+  for Dependency in Dependencies do
+  begin
+    Dependency.Verbose := ACommand.Verbose;
+    Result := Execute(Dependency);
+    if Result <> 0 then
     begin
-      Dependency.Verbose := ACommand.Verbose;
-      Result := Execute(Dependency);
-      if Result <> 0 then
-      begin
-        TUtils.LogError('Dependency failed: ' + Dependency.Name);
-        Exit;
-      end;
+      TUtils.LogError('Dependency failed: ' + Dependency.Name);
+      Exit;
     end;
-  finally
-    // Free dependency commands here (the list does not own them) so a
-    // failed dependency's early Exit cannot leak them
-    for I := 0 to Dependencies.Count - 1 do
-      Dependencies[I].Free;
-    Dependencies.Free;
   end;
 
   // Execute the command itself
   TUtils.LogInfo('Executing goal: ' + ACommand.Name);
-  Result := ACommand.Execute;
+  Result := ACommand.Execute();
 
   if Result = 0 then
     MarkExecuted(ACommand.Name)
@@ -167,7 +157,7 @@ begin
     TUtils.LogError('Goal failed: ' + ACommand.Name);
 end;
 
-function TCommandExecutor.ExecuteAll(ACommands: TBuildCommandList): Integer;
+function TCommandExecutor.ExecuteAll(ACommands: TBuildCommandList): Int;
 var
   Command: TBuildCommand;
 begin

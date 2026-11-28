@@ -10,8 +10,6 @@
 
 program PasBuild.Test.Clean;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.Types,
@@ -24,7 +22,7 @@ var
   Config: TProjectConfig;
   Executor: TCommandExecutor;
   CleanCmd: TCleanCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 
 begin
   WriteLn('=== Testing Clean Command ===');
@@ -35,7 +33,7 @@ begin
     Config := TConfigLoader.LoadProjectXML('project.xml');
     try
       // Create command executor
-      Executor := TCommandExecutor.Create;
+      Executor := TCommandExecutor.Create();
       try
         // Create clean command
         CleanCmd := TCleanCommand.Create(Config, '');
@@ -50,13 +48,13 @@ begin
             WriteLn('[FAILURE] Clean command failed with exit code: ', ExitCode);
 
         finally
-          CleanCmd.Free;
+          CleanCmd.Free();
         end;
       finally
-        Executor.Free;
+        Executor.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
 
   except

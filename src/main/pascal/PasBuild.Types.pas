@@ -54,7 +54,7 @@ type
     FDefines: TStringList;
     FCompilerOptions: TStringList;
   public
-    constructor Create();
+    constructor Create;
 
     property Id: string read FId write FId;
     property Defines: TStringList read FDefines;
@@ -84,7 +84,7 @@ type
     FResolvedModuleSourcePaths: TStringList;  // Source directories of module dependencies
     FBootstrapExclude: TStringList;     // Unit names excluded from bootstrap uses clause
   public
-    constructor Create();
+    constructor Create;
 
     property ProjectType: TProjectType read FProjectType write FProjectType;
     property MainSource: string read FMainSource write FMainSource;
@@ -109,7 +109,7 @@ type
     FSourceDirectory: string;
     FFrameworkOptions: TStringList;
   public
-    constructor Create();
+    constructor Create;
 
     property TestSource: string read FTestSource write FTestSource;
     property SourceDirectory: string read FSourceDirectory write FSourceDirectory;
@@ -122,7 +122,7 @@ type
     FDirectory: string;
     FFiltering: Boolean;
   public
-    constructor Create();
+    constructor Create;
 
     property Directory: string read FDirectory write FDirectory;
     property Filtering: Boolean read FFiltering write FFiltering;
@@ -133,7 +133,7 @@ type
   private
     FIncludeDirs: TStringList;
   public
-    constructor Create();
+    constructor Create;
 
     property IncludeDirs: TStringList read FIncludeDirs;
   end;
@@ -193,7 +193,7 @@ type
     FKeywords: TStringList;
     FRepositories: TRepositoryList;
   public
-    constructor Create();
+    constructor Create;
 
     property Name: string read FName write FName;
     property Version: string read FVersion write FVersion;
@@ -225,7 +225,7 @@ type
     FDependencies: TStringList;
     FUnitsDirectory: string;
   public
-    constructor Create();
+    constructor Create;
 
     property Name: string read FName write FName;
     property Path: string read FPath write FPath;
@@ -241,7 +241,7 @@ type
     FModulesByName: TStringList;
     procedure ResolveArtifactsRecursive(AModule: TModuleInfo; AOriginalModule: TModuleInfo; VisitedModules: TStringList);
   public
-    constructor Create();
+    constructor Create;
 
     procedure RegisterModule(AModule: TModuleInfo);
     function FindModuleByName(const AName: string): TModuleInfo;
@@ -267,7 +267,7 @@ end;
 
 { TProfile }
 
-constructor TProfile.Create();
+constructor TProfile.Create;
 begin
   inherited Create();
   FDefines := TStringList.Create();
@@ -298,7 +298,7 @@ end;
 
 { TBuildConfig }
 
-constructor TBuildConfig.Create();
+constructor TBuildConfig.Create;
 begin
   inherited Create();
   FDefines := TStringList.Create();
@@ -332,7 +332,7 @@ end;
 
 { TTestConfig }
 
-constructor TTestConfig.Create();
+constructor TTestConfig.Create;
 begin
   inherited Create();
   FFrameworkOptions := TStringList.Create();
@@ -346,7 +346,7 @@ end;
 
 { TResourcesConfig }
 
-constructor TResourcesConfig.Create();
+constructor TResourcesConfig.Create;
 begin
   inherited Create();
   FDirectory := 'src/main/resources';  // Default
@@ -355,7 +355,7 @@ end;
 
 { TSourcePackageConfig }
 
-constructor TSourcePackageConfig.Create();
+constructor TSourcePackageConfig.Create;
 begin
   inherited Create();
   FIncludeDirs := TStringList.Create();
@@ -365,7 +365,7 @@ end;
 
 { TProjectConfig }
 
-constructor TProjectConfig.Create();
+constructor TProjectConfig.Create;
 begin
   inherited Create();
   FBuildConfig := TBuildConfig.Create();
@@ -421,7 +421,7 @@ end;
 
 { TModuleInfo implementation }
 
-constructor TModuleInfo.Create();
+constructor TModuleInfo.Create;
 begin
   inherited Create();
   FDependencies := TStringList.Create();
@@ -432,7 +432,7 @@ end;
 
 { TModuleRegistry implementation }
 
-constructor TModuleRegistry.Create();
+constructor TModuleRegistry.Create;
 begin
   inherited Create();
   FModules := TList<TModuleInfo>.Create();

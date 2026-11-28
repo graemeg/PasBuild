@@ -10,8 +10,6 @@
 
 program PasBuild.Test.Package;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.Types,
@@ -24,7 +22,7 @@ var
   Config: TProjectConfig;
   Executor: TCommandExecutor;
   PackageCmd: TPackageCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 
 begin
   WriteLn('=== Testing Package Command ===');
@@ -35,16 +33,16 @@ begin
     Config := TConfigLoader.LoadProjectXML('project.xml');
     try
       WriteLn('[Test: Package command with clean + compile dependencies]');
-      Executor := TCommandExecutor.Create;
+      Executor := TCommandExecutor.Create();
       try
         PackageCmd := TPackageCommand.Create(Config, '');
         try
           ExitCode := Executor.Execute(PackageCmd);
         finally
-          PackageCmd.Free;
+          PackageCmd.Free();
         end;
       finally
-        Executor.Free;
+        Executor.Free();
       end;
 
       WriteLn;
@@ -54,7 +52,7 @@ begin
         WriteLn('[FAILURE] Package command failed with exit code: ', ExitCode);
 
     finally
-      Config.Free;
+      Config.Free();
     end;
 
   except

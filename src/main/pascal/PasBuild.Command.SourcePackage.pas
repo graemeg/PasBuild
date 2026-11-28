@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.SourcePackage;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Zipper,
+  Classes, SysUtils, Generics.Collections, IO.Files,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Utils;
@@ -28,12 +26,12 @@ type
     function GetArchiveFileName: string;
     function FindFileWithVariants(const ABaseName: string): string;
     function IsPathSafe(const APath: string): Boolean;
-    procedure AddDirectoryToZip(AZip: TZipper; const ASourceDir, AArchivePrefix: string);
-    function CreateSourceArchive(const AArchiveName: string): Integer;
+    procedure AddDirectoryToZip(AZip: TZipBuilder; const ASourceDir, AArchivePrefix: string);
+    function CreateSourceArchive(const AArchiveName: string): Int;
   protected
     function GetName: string; override;
   public
-    function Execute: Integer; override;
+    function Execute: Int; override;
     { When set, the project is a module of this registry and the archived
       project.xml is flattened so the archive builds on its own }
     property ModuleRegistry: TModuleRegistry read FModuleRegistry write FModuleRegistry;
@@ -98,7 +96,7 @@ begin
   NormalizedPath := TUtils.NormalizePath(APath);
 
   // Reject absolute paths
-  if (Length(NormalizedPath) > 0) and (NormalizedPath[1] = DirectorySeparator) then
+  if (Length(NormalizedPath) > 0) and (NormalizedPath[0] = Ord(DirectorySeparator[0])) then
   begin
     Result := False;
     Exit;
@@ -106,7 +104,7 @@ begin
 
   {$IFDEF WINDOWS}
   // Reject Windows absolute paths (C:\, D:\, etc.)
-  if (Length(NormalizedPath) > 1) and (NormalizedPath[2] = ':') then
+  if (Length(NormalizedPath) > 1) and (NormalizedPath[1] = Ord(':')) then
   begin
     Result := False;
     Exit;
@@ -114,7 +112,7 @@ begin
   {$ENDIF}
 
   // Reject paths with .. (parent directory)
-  if Pos('..', NormalizedPath) > 0 then
+  if Pos('..', NormalizedPath) >= 0 then
   begin
     Result := False;
     Exit;
@@ -123,43 +121,35 @@ begin
   Result := True;
 end;
 
-procedure TSourcePackageCommand.AddDirectoryToZip(AZip: TZipper; const ASourceDir, AArchivePrefix: string);
+procedure TSourcePackageCommand.AddDirectoryToZip(AZip: TZipBuilder; const ASourceDir, AArchivePrefix: string);
 var
-  SearchRec: TSearchRec;
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
   SourcePath, ArchivePath: string;
 begin
-  if FindFirst(ASourceDir + DirectorySeparator + '*', faAnyFile, SearchRec) = 0 then
+  try
+    Entries := ListDirectory(ASourceDir);
+  except
+    Exit;
+  end;
+  for E in Entries do
   begin
-    try
-      repeat
-        // Skip . and ..
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
-
-        SourcePath := ASourceDir + DirectorySeparator + SearchRec.Name;
-        ArchivePath := AArchivePrefix + SearchRec.Name;
-
-        if (SearchRec.Attr and faDirectory) <> 0 then
-        begin
-          // Recursively add subdirectory
-          AddDirectoryToZip(AZip, SourcePath, ArchivePath + DirectorySeparator);
-        end
-        else
-        begin
-          // Add file
-          TUtils.LogInfo('Adding to archive: ' + SourcePath);
-          AZip.Entries.AddFileEntry(SourcePath, ArchivePath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
+    SourcePath := ASourceDir + DirectorySeparator + E.Name;
+    ArchivePath := AArchivePrefix + E.Name;
+    if (E.Kind = fkDirectory) or ((E.Kind = fkSymlink) and (GetFileKind(SourcePath, True) = fkDirectory)) then
+      // Recursively add subdirectory
+      AddDirectoryToZip(AZip, SourcePath, ArchivePath + DirectorySeparator)
+    else
+    begin
+      TUtils.LogInfo('Adding to archive: ' + SourcePath);
+      AZip.Add(SourcePath, ArchivePath);
     end;
   end;
 end;
 
-function TSourcePackageCommand.CreateSourceArchive(const AArchiveName: string): Integer;
+function TSourcePackageCommand.CreateSourceArchive(const AArchiveName: string): Int;
 var
-  Zip: TZipper;
+  Zip: TZipBuilder;
   LicenseFile, ReadmeFile, BootstrapFile, InstallFile: string;
   IncludeDir: string;
   ArchivePrefix: string;
@@ -171,9 +161,8 @@ begin
   // Archive prefix: <projectName>-<version>/
   ArchivePrefix := Config.Name + '-' + Config.Version + DirectorySeparator;
 
-  Zip := TZipper.Create;
+  Zip := TZipBuilder.Create();
   try
-    Zip.FileName := AArchiveName;
 
     // DEFAULT INCLUDES
 
@@ -196,24 +185,24 @@ begin
         // normal file permissions; stream entries extract as mode 000
         FlatPath := TUtils.NormalizePath(Config.BuildConfig.OutputDirectory) +
           DirectorySeparator + 'flattened-project.xml';
-        ProjectXml := TStringList.Create;
+        ProjectXml := TStringList.Create();
         try
           ProjectXml.LoadFromFile('project.xml');
           ProjectXml.Text := TProjectFlattener.FlattenProjectXml(
             ProjectXml.Text, Config, FModuleRegistry);
           ProjectXml.SaveToFile(FlatPath);
         finally
-          ProjectXml.Free;
+          ProjectXml.Free();
         end;
         // Zip entries record mtimes: keep the source's timestamp so that
         // unchanged sources produce a byte-identical archive
-        FileSetDate(FlatPath, FileAge('project.xml'));
-        Zip.Entries.AddFileEntry(FlatPath, ArchivePrefix + 'project.xml');
+        SetModifiedMillis(FlatPath, GetModifiedMillis('project.xml'));
+        Zip.Add(FlatPath, ArchivePrefix + 'project.xml');
       end
       else
       begin
         TUtils.LogInfo('Adding to archive: project.xml');
-        Zip.Entries.AddFileEntry('project.xml', ArchivePrefix + 'project.xml');
+        Zip.Add('project.xml', ArchivePrefix + 'project.xml');
       end;
     end
     else
@@ -227,7 +216,7 @@ begin
     if LicenseFile <> '' then
     begin
       TUtils.LogInfo('Adding to archive: ' + LicenseFile);
-      Zip.Entries.AddFileEntry(LicenseFile, ArchivePrefix + ExtractFileName(LicenseFile));
+      Zip.Add(LicenseFile, ArchivePrefix + ExtractFileName(LicenseFile));
     end
     else
       TUtils.LogInfo('LICENSE/COPYING file not found, skipping');
@@ -237,7 +226,7 @@ begin
     if ReadmeFile <> '' then
     begin
       TUtils.LogInfo('Adding to archive: ' + ReadmeFile);
-      Zip.Entries.AddFileEntry(ReadmeFile, ArchivePrefix + ExtractFileName(ReadmeFile));
+      Zip.Add(ReadmeFile, ArchivePrefix + ExtractFileName(ReadmeFile));
     end
     else
       TUtils.LogInfo('README file not found, skipping');
@@ -247,7 +236,7 @@ begin
     if BootstrapFile <> '' then
     begin
       TUtils.LogInfo('Adding to archive: ' + BootstrapFile);
-      Zip.Entries.AddFileEntry(BootstrapFile, ArchivePrefix + ExtractFileName(BootstrapFile));
+      Zip.Add(BootstrapFile, ArchivePrefix + ExtractFileName(BootstrapFile));
     end;
 
     // 6. INSTALL file variants
@@ -255,7 +244,7 @@ begin
     if InstallFile <> '' then
     begin
       TUtils.LogInfo('Adding to archive: ' + InstallFile);
-      Zip.Entries.AddFileEntry(InstallFile, ArchivePrefix + ExtractFileName(InstallFile));
+      Zip.Add(InstallFile, ArchivePrefix + ExtractFileName(InstallFile));
     end;
 
     // OPTIONAL INCLUDES (from configuration)
@@ -279,29 +268,29 @@ begin
       else if FileExists(IncludeDir) then
       begin
         TUtils.LogInfo('Adding configured file: ' + IncludeDir);
-        Zip.Entries.AddFileEntry(IncludeDir, ArchivePrefix + IncludeDir);
+        Zip.Add(IncludeDir, ArchivePrefix + IncludeDir);
       end
       else
         TUtils.LogWarning('Configured include not found: ' + IncludeDir);
     end;
 
     // Create the archive
-    if Zip.Entries.Count = 0 then
+    if Zip.Count() = 0 then
     begin
       TUtils.LogError('No files to include in source archive');
       Result := 1;
       Exit;
     end;
 
-    Zip.ZipAllFiles;
+    Zip.WriteTo(AArchiveName);
     TUtils.LogInfo('Created source archive: ' + AArchiveName);
 
   finally
-    Zip.Free;
+    Zip.Free();
   end;
 end;
 
-function TSourcePackageCommand.Execute: Integer;
+function TSourcePackageCommand.Execute: Int;
 var
   ArchiveName: string;
   OutputDir: string;
@@ -320,13 +309,13 @@ begin
   end;
 
   // Get archive filename
-  ArchiveName := GetArchiveFileName;
+  ArchiveName := GetArchiveFileName();
 
   // Delete existing archive if present
   if FileExists(ArchiveName) then
   begin
     TUtils.LogInfo('Removing existing archive: ' + ArchiveName);
-    if not DeleteFile(ArchiveName) then
+    if not TUtils.TryDeleteFile(ArchiveName) then
     begin
       TUtils.LogError('Failed to delete existing archive: ' + ArchiveName);
       Result := 1;

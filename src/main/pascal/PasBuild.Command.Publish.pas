@@ -10,11 +10,10 @@
 
 unit PasBuild.Command.Publish;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  IO.Files,
   Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Command;
@@ -49,26 +48,26 @@ type
       ARegistry: TModuleRegistry;
       const AModuleName, AArchiveUrl, ARegistryId: string; ADryRun: Boolean);
 
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
 
-    class function ValidateForPublish(AConfig: TProjectConfig): TStringList;
-    class function GenerateVersionManifest(AConfig: TProjectConfig;
+    static function ValidateForPublish(AConfig: TProjectConfig): TStringList;
+    static function GenerateVersionManifest(AConfig: TProjectConfig;
       const AArchiveUrl, ASha256: string; ASize: Int64;
       ARegistry: TModuleRegistry = nil): string;
-    class function GeneratePackageManifest(AConfig: TProjectConfig;
+    static function GeneratePackageManifest(AConfig: TProjectConfig;
       AExistingVersions: TStringList = nil): string;
-    class function GetRegistryManifestPath(const AName, AVersion: string): string;
+    static function GetRegistryManifestPath(const AName, AVersion: string): string;
     { True when AVersion appears in the registry's version list (nil = the
       registry has no package.xml for this package yet) }
-    class function IsVersionPublished(AExistingVersions: TStrings;
+    static function IsVersionPublished(AExistingVersions: TStringList;
       const AVersion: string): Boolean;
     { True for development versions ending in -SNAPSHOT, which must never
       enter a registry: registry versions are immutable }
-    class function IsSnapshotVersion(const AVersion: string): Boolean;
+    static function IsSnapshotVersion(const AVersion: string): Boolean;
     { Parse the <versions> list out of an existing registry package.xml.
       Returns an empty list (never raises) for invalid or non-XML input. }
-    class function ExtractVersionsFromPackageXml(const AXml: string): TStringList;
+    static function ExtractVersionsFromPackageXml(const AXml: string): TStringList;
 
     property ArchiveUrl: string read FArchiveUrl write FArchiveUrl;
     property RegistryId: string read FRegistryId write FRegistryId;
@@ -79,7 +78,7 @@ type
 implementation
 
 uses
-  DateUtils, DOM, XMLRead,
+  DateUtils, Xml.Types, Xml.Reader,
   PasBuild.Utils,
   PasBuild.Crypto.SHA256,
   PasBuild.Settings,
@@ -153,7 +152,7 @@ var
   Errors: TStringList;
   SourcePackage: TSourcePackageCommand;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   try
     // Skip the source-package build when validation will reject the
     // project anyway; Execute reports the validation errors
@@ -167,18 +166,18 @@ begin
         Result.Add(SourcePackage);
       end;
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
 
-class function TPublishCommand.ValidateForPublish(
+static function TPublishCommand.ValidateForPublish(
   AConfig: TProjectConfig): TStringList;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
 
   if AConfig.BuildConfig.ProjectType <> ptLibrary then
   begin
@@ -203,7 +202,7 @@ begin
     Result.Add('Project license is required for publishing.');
 end;
 
-class function TPublishCommand.IsSnapshotVersion(const AVersion: string): Boolean;
+static function TPublishCommand.IsSnapshotVersion(const AVersion: string): Boolean;
 const
   SUFFIX = '-SNAPSHOT';
 begin
@@ -212,10 +211,10 @@ begin
       Length(SUFFIX)), SUFFIX);
 end;
 
-class function TPublishCommand.IsVersionPublished(
-  AExistingVersions: TStrings; const AVersion: string): Boolean;
+static function TPublishCommand.IsVersionPublished(
+  AExistingVersions: TStringList; const AVersion: string): Boolean;
 var
-  I: Integer;
+  I: Int;
 begin
   Result := False;
   if not Assigned(AExistingVersions) then
@@ -225,30 +224,29 @@ begin
       Exit(True);
 end;
 
-class function TPublishCommand.GetRegistryManifestPath(
+static function TPublishCommand.GetRegistryManifestPath(
   const AName, AVersion: string): string;
 begin
   Result := 'packages/' + TRegistryManager.GetNamePrefix(AName) + '/' +
     AName + '/' + AVersion + '.xml';
 end;
 
-class function TPublishCommand.GenerateVersionManifest(
+static function TPublishCommand.GenerateVersionManifest(
   AConfig: TProjectConfig; const AArchiveUrl, ASha256: string;
   ASize: Int64; ARegistry: TModuleRegistry): string;
 var
   Lines: TStringList;
   DepNames, DepVersions: TStringList;
-  I: Integer;
+  I: Int;
   Timestamp: string;
 begin
-  Timestamp := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss"Z"',
-    LocalTimeToUniversal(Now));
+  Timestamp := TUtils.UtcTimestamp();
 
   // Collect the full dependency list up front: external registry
   // dependencies plus inter-module dependencies translated to their
   // published package names and versions
-  DepNames := TStringList.Create;
-  DepVersions := TStringList.Create;
+  DepNames := TStringList.Create();
+  DepVersions := TStringList.Create();
   try
     for I := 0 to AConfig.Dependencies.Count - 1 do
     begin
@@ -264,7 +262,7 @@ begin
         raise EPublishError.Create('Cannot publish ' + E.Message);
     end;
 
-    Lines := TStringList.Create;
+    Lines := TStringList.Create();
     try
       Lines.Add('<?xml version="1.0" encoding="UTF-8"?>');
       Lines.Add('<release>');
@@ -286,8 +284,8 @@ begin
       Lines.Add('');
       Lines.Add('  <compilers>');
       Lines.Add('    <compiler>');
-      Lines.Add('      <name>' + TUtils.DetectCompilerName + '</name>');
-      Lines.Add('      <minimumVersion>' + TUtils.DetectCompilerVersion + '</minimumVersion>');
+      Lines.Add('      <name>' + TUtils.DetectCompilerName() + '</name>');
+      Lines.Add('      <minimumVersion>' + TUtils.DetectCompilerVersion() + '</minimumVersion>');
       Lines.Add('    </compiler>');
       Lines.Add('  </compilers>');
 
@@ -313,59 +311,46 @@ begin
 
       Result := Lines.Text;
     finally
-      Lines.Free;
+      Lines.Free();
     end;
   finally
-    DepVersions.Free;
-    DepNames.Free;
+    DepVersions.Free();
+    DepNames.Free();
   end;
 end;
 
-class function TPublishCommand.ExtractVersionsFromPackageXml(
+static function TPublishCommand.ExtractVersionsFromPackageXml(
   const AXml: string): TStringList;
 var
-  Stream: TStringStream;
-  Doc: TXMLDocument;
-  VersionsNode, Node: TDOMNode;
+  Root, VersionsNode, V: TXMLElement;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   if Trim(AXml) = '' then
     Exit;
 
-  Doc := nil;
-  Stream := TStringStream.Create(AXml);
   try
-    try
-      ReadXMLFile(Doc, Stream);
-      if not Assigned(Doc.DocumentElement) then
-        Exit;
-      VersionsNode := Doc.DocumentElement.FindNode('versions');
-      if not Assigned(VersionsNode) then
-        Exit;
-      Node := VersionsNode.FirstChild;
-      while Assigned(Node) do
-      begin
-        if (Node.NodeType = ELEMENT_NODE) and (Node.NodeName = 'version') then
-          Result.Add(Trim(string(Node.TextContent)));
-        Node := Node.NextSibling;
-      end;
-    except
-      // Invalid XML (e.g. an HTML error page): behave as "no versions"
-    end;
-  finally
-    Doc.Free;
-    Stream.Free;
+    Root := GetXML(AXml).Root;
+  except
+    // Invalid XML (e.g. an HTML error page): behave as "no versions"
+    Exit;
   end;
+  if Root = nil then
+    Exit;
+  VersionsNode := Root.Find('versions');
+  if VersionsNode = nil then
+    Exit;
+  for V in VersionsNode.Elements('version') do
+    Result.Add(Trim(V.Text));
 end;
 
-class function TPublishCommand.GeneratePackageManifest(
+static function TPublishCommand.GeneratePackageManifest(
   AConfig: TProjectConfig; AExistingVersions: TStringList): string;
 var
   Lines: TStringList;
   Versions: TStringList;
-  I: Integer;
+  I: Int;
 begin
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.Add('<?xml version="1.0" encoding="UTF-8"?>');
     Lines.Add('<package>');
@@ -391,7 +376,7 @@ begin
 
     // Merge the previously published versions with the current one so a
     // new release never erases the registry's version history
-    Versions := TStringList.Create;
+    Versions := TStringList.Create();
     try
       if Assigned(AExistingVersions) then
         Versions.AddStrings(AExistingVersions);
@@ -405,12 +390,12 @@ begin
       Lines.Add('  </versions>');
       Lines.Add('</package>');
     finally
-      Versions.Free;
+      Versions.Free();
     end;
 
     Result := Lines.Text;
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -428,7 +413,7 @@ end;
 
 function TPublishCommand.GetRegistryUrlForPublish: string;
 var
-  I: Integer;
+  I: Int;
   Settings: TSettings;
 begin
   if FRegistryId <> '' then
@@ -437,13 +422,13 @@ begin
       if Config.Repositories[I].Id = FRegistryId then
         Exit(Config.Repositories[I].Url);
 
-    Settings := TSettingsLoader.LoadSettings(TSettingsLoader.GetDefaultPath);
+    Settings := TSettingsLoader.LoadSettings(TSettingsLoader.GetDefaultPath());
     try
       for I := 0 to Settings.Repositories.Count - 1 do
         if Settings.Repositories[I].Id = FRegistryId then
           Exit(Settings.Repositories[I].Url);
     finally
-      Settings.Free;
+      Settings.Free();
     end;
 
     raise EPublishError.CreateFmt(
@@ -454,12 +439,12 @@ begin
   if Config.Repositories.Count > 0 then
     Exit(Config.Repositories[0].Url);
 
-  Settings := TSettingsLoader.LoadSettings(TSettingsLoader.GetDefaultPath);
+  Settings := TSettingsLoader.LoadSettings(TSettingsLoader.GetDefaultPath());
   try
     if Settings.Repositories.Count > 0 then
       Exit(Settings.Repositories[0].Url);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 
   Result := GetEnvironmentVariable('PASBUILD_REGISTRY_URL');
@@ -469,31 +454,16 @@ end;
 
 function TPublishCommand.WriteManifestFile(
   const ADir, AFileName, AContent: string): string;
-var
-  FS: TFileStream;
 begin
   Result := IncludeTrailingPathDelimiter(ADir) + AFileName;
   ForceDirectories(ExtractFileDir(Result));
-  FS := TFileStream.Create(Result, fmCreate);
-  try
-    if AContent <> '' then
-      FS.WriteBuffer(AContent[1], Length(AContent));
-  finally
-    FS.Free;
-  end;
+  WriteFile(Result, AContent);
 end;
 
 function GetFileByteSize(const AFilePath: string): Int64;
-var
-  FS: TFileStream;
 begin
   try
-    FS := TFileStream.Create(AFilePath, fmOpenRead or fmShareDenyNone);
-    try
-      Result := FS.Size;
-    finally
-      FS.Free;
-    end;
+    Result := FileSize(AFilePath);
   except
     Result := 0;
   end;
@@ -501,13 +471,15 @@ end;
 
 function IsSha256Hex(const AValue: string): Boolean;
 var
-  I: Integer;
+  I: Int;
 begin
   Result := False;
   if Length(AValue) <> 64 then
     Exit;
-  for I := 1 to 64 do
-    if not (AValue[I] in ['0'..'9', 'a'..'f', 'A'..'F']) then
+  for I := 0 to 63 do
+    if not (((AValue[I] >= Ord('0')) and (AValue[I] <= Ord('9'))) or
+            ((AValue[I] >= Ord('a')) and (AValue[I] <= Ord('f'))) or
+            ((AValue[I] >= Ord('A')) and (AValue[I] <= Ord('F')))) then
       Exit;
   Result := True;
 end;
@@ -540,9 +512,9 @@ begin
   // Consumers verify the hash against the bytes they download from the
   // origin URL, so hash the remote file - not the locally generated one,
   // which may legitimately differ (forge-generated archives, re-zips)
-  TempPath := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-publish-verify-' + IntToStr(GetProcessID) + '.zip';
-  Client := TRemoteClient.Create;
+  TempPath := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-publish-verify-' + IntToStr(GetProcessID()) + '.zip';
+  Client := TRemoteClient.Create();
   try
     try
       TUtils.LogInfo('Downloading release archive to compute its checksum...');
@@ -581,7 +553,7 @@ begin
   finally
     if FileExists(TempPath) then
       DeleteFile(TempPath);
-    Client.Free;
+    Client.Free();
   end;
 end;
 
@@ -598,7 +570,7 @@ begin
   Url := Base + 'packages/' + TRegistryManager.GetNamePrefix(Config.Name) +
     '/' + Config.Name + '/package.xml';
 
-  Client := TRemoteClient.Create;
+  Client := TRemoteClient.Create();
   try
     try
       Xml := Client.FetchText(Url);
@@ -609,15 +581,15 @@ begin
         Result := nil;
     end;
   finally
-    Client.Free;
+    Client.Free();
   end;
 end;
 
-function TPublishCommand.Execute: Integer;
+function TPublishCommand.Execute: Int;
 var
   Errors: TStringList;
   ExistingVersions: TStringList;
-  I: Integer;
+  I: Int;
   ArchivePath, EffectiveUrl, Sha256: string;
   ArchiveSize: Int64;
   VersionManifest, PackageManifest: string;
@@ -642,7 +614,7 @@ begin
       Exit;
     end;
   finally
-    Errors.Free;
+    Errors.Free();
   end;
 
   if IsSnapshotVersion(Config.Version) then
@@ -660,7 +632,7 @@ begin
     end;
   end;
 
-  ArchivePath := GetSourceArchivePath;
+  ArchivePath := GetSourceArchivePath();
   if not FileExists(ArchivePath) then
   begin
     TUtils.LogError('Source archive not found: ' + ArchivePath);
@@ -703,7 +675,7 @@ begin
   TUtils.LogInfo('SHA-256: ' + Sha256);
 
   try
-    RegistryUrl := GetRegistryUrlForPublish;
+    RegistryUrl := GetRegistryUrlForPublish();
   except
     on E: EPublishError do
     begin
@@ -748,25 +720,21 @@ begin
     end;
     PackageManifest := GeneratePackageManifest(Config, ExistingVersions);
   finally
-    ExistingVersions.Free;
+    ExistingVersions.Free();
   end;
 
   ManifestPath := GetRegistryManifestPath(Config.Name, Config.Version);
   PackagePath := 'packages/' + TRegistryManager.GetNamePrefix(Config.Name) +
     '/' + Config.Name + '/package.xml';
 
-  // Write through the same Text handle the logger uses (StdOut, not
-  // Output) so manifest bodies cannot interleave with [INFO] lines
   TUtils.LogInfo('');
   TUtils.LogInfo('Generated version manifest (' + ManifestPath + '):');
   TUtils.LogInfo('');
-  WriteLn(StdOut, VersionManifest);
-  Flush(StdOut);
+  WriteLn(VersionManifest);
 
   TUtils.LogInfo('Generated package manifest (' + PackagePath + '):');
   TUtils.LogInfo('');
-  WriteLn(StdOut, PackageManifest);
-  Flush(StdOut);
+  WriteLn(PackageManifest);
 
   OutputDir := TUtils.NormalizePath(Config.BuildConfig.OutputDirectory) +
     DirectorySeparator + 'publish';
@@ -810,7 +778,7 @@ begin
 
     GitHub := TGitHubForge.Create(Token, Owner, Repo);
     try
-      if not GitHub.ForkRepository then
+      if not GitHub.ForkRepository() then
       begin
         TUtils.LogError('Could not fork the registry repository.');
         Result := 1;
@@ -874,7 +842,7 @@ begin
         Exit;
       end;
     finally
-      GitHub.Free;
+      GitHub.Free();
     end;
   end
   else

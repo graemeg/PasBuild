@@ -10,12 +10,10 @@
 
 unit PasBuild.Command.AggregatedPackage;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Zipper,
+  Classes, SysUtils, Generics.Collections, IO.Files,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Command.Reactor,
@@ -30,13 +28,13 @@ type
     function GetArchiveFileName: string;
     function FindFileWithVariants(const ABaseName: string): string;
     function CollectApplicationExecutables: TStringList;
-    function CreateAggregatedArchive(const AArchiveName: string): Integer;
+    function CreateAggregatedArchive(const AArchiveName: string): Int;
   protected
     function GetName: string; override;
   public
     constructor Create(AConfig: TProjectConfig; AProfileIds: TStringList;
       ARegistry: TModuleRegistry; const ASelectedModule: string = ''); reintroduce;
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
@@ -59,12 +57,12 @@ end;
 
 function TAggregatedPackageCommand.GetDependencies: TBuildCommandList;
 begin
-  Result := TBuildCommandList.Create(False); // Don't own the objects
+  Result := TBuildCommandList.Create(); // Don't own the objects
   try
     // Aggregated package depends on: reactor compile (builds all modules, or selected module)
     Result.Add(TReactorCommand.Create(Config, ProfileIds, FRegistry, 'compile', FSelectedModule));
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
@@ -72,7 +70,7 @@ end;
 function TAggregatedPackageCommand.GetArchiveFileName: string;
 var
   BaseName, OutputDir, Version: string;
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
 begin
   if FSelectedModule <> '' then
@@ -128,11 +126,11 @@ end;
 
 function TAggregatedPackageCommand.CollectApplicationExecutables: TStringList;
 var
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
   ExeName, ExePath: string;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
 
   // Collect executables from application modules only
   for I := 0 to FRegistry.Modules.Count - 1 do
@@ -152,7 +150,7 @@ begin
     if ExeName = '' then
       ExeName := 'app';
 
-    ExeName := ExeName + TUtils.GetPlatformExecutableSuffix;
+    ExeName := ExeName + TUtils.GetPlatformExecutableSuffix();
 
     // Build full path to executable
     ExePath := Module.Path + DirectorySeparator + 'target' + DirectorySeparator + ExeName;
@@ -167,16 +165,16 @@ begin
   end;
 end;
 
-function TAggregatedPackageCommand.CreateAggregatedArchive(const AArchiveName: string): Integer;
+function TAggregatedPackageCommand.CreateAggregatedArchive(const AArchiveName: string): Int;
 var
-  Zip: TZipper;
+  Zip: TZipBuilder;
   FilesToAdd: TStringList;
   FileToAdd, LicenseFile, ReadmeFile: string;
 begin
   Result := 0;
 
   // Collect all application executables
-  FilesToAdd := CollectApplicationExecutables;
+  FilesToAdd := CollectApplicationExecutables();
   try
     // Check if we found any executables
     if FilesToAdd.Count = 0 then
@@ -205,9 +203,8 @@ begin
       TUtils.LogInfo('README file not found in aggregator, skipping');
 
     // Create the ZIP archive
-    Zip := TZipper.Create;
+    Zip := TZipBuilder.Create();
     try
-      Zip.FileName := AArchiveName;
 
       // Add files with flat structure (no directories)
       for FileToAdd in FilesToAdd do
@@ -215,14 +212,14 @@ begin
         if FileExists(FileToAdd) then
         begin
           TUtils.LogInfo('Adding to archive: ' + FileToAdd);
-          Zip.Entries.AddFileEntry(FileToAdd, ExtractFileName(FileToAdd));
+          Zip.Add(FileToAdd, ExtractFileName(FileToAdd));
         end;
       end;
 
       // Create the archive
-      if Zip.Entries.Count > 0 then
+      if Zip.Count() > 0 then
       begin
-        Zip.ZipAllFiles;
+        Zip.WriteTo(AArchiveName);
         TUtils.LogInfo('Created aggregated archive: ' + AArchiveName);
       end
       else
@@ -232,15 +229,15 @@ begin
       end;
 
     finally
-      Zip.Free;
+      Zip.Free();
     end;
 
   finally
-    FilesToAdd.Free;
+    FilesToAdd.Free();
   end;
 end;
 
-function TAggregatedPackageCommand.Execute: Integer;
+function TAggregatedPackageCommand.Execute: Int;
 var
   ArchiveName, OutputDir: string;
 begin
@@ -252,7 +249,7 @@ begin
     TUtils.LogInfo('Creating aggregated release package for multi-module project...');
 
   // Derive archive name first; output directory follows from it
-  ArchiveName := GetArchiveFileName;
+  ArchiveName := GetArchiveFileName();
   OutputDir := ExtractFilePath(ArchiveName);
   if not ForceDirectories(OutputDir) then
   begin
@@ -265,7 +262,7 @@ begin
   if FileExists(ArchiveName) then
   begin
     TUtils.LogInfo('Removing existing archive: ' + ArchiveName);
-    if not DeleteFile(ArchiveName) then
+    if not TUtils.TryDeleteFile(ArchiveName) then
     begin
       TUtils.LogError('Failed to delete existing archive: ' + ArchiveName);
       Result := 1;

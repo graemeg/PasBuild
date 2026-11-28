@@ -10,8 +10,6 @@
 
 program PasBuild.Test.Compile;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.Types,
@@ -24,7 +22,7 @@ var
   Config: TProjectConfig;
   Executor: TCommandExecutor;
   CompileCmd: TCompileCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 
 begin
   WriteLn('=== Testing Compile Command ===');
@@ -35,16 +33,16 @@ begin
     Config := TConfigLoader.LoadProjectXML('project.xml');
     try
       WriteLn('[Test 1: Compile without profile]');
-      Executor := TCommandExecutor.Create;
+      Executor := TCommandExecutor.Create();
       try
         CompileCmd := TCompileCommand.Create(Config, '');
         try
           ExitCode := Executor.Execute(CompileCmd);
         finally
-          CompileCmd.Free;
+          CompileCmd.Free();
         end;
       finally
-        Executor.Free;
+        Executor.Free();
       end;
 
       WriteLn;
@@ -52,16 +50,16 @@ begin
       WriteLn;
 
       WriteLn('[Test 2: Compile with debug profile]');
-      Executor := TCommandExecutor.Create;
+      Executor := TCommandExecutor.Create();
       try
         CompileCmd := TCompileCommand.Create(Config, 'debug');
         try
           ExitCode := Executor.Execute(CompileCmd);
         finally
-          CompileCmd.Free;
+          CompileCmd.Free();
         end;
       finally
-        Executor.Free;
+        Executor.Free();
       end;
 
       WriteLn;
@@ -71,7 +69,7 @@ begin
         WriteLn('[FAILURE] Compile command failed with exit code: ', ExitCode);
 
     finally
-      Config.Free;
+      Config.Free();
     end;
 
   except

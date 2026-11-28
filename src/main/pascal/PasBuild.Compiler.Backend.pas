@@ -85,7 +85,38 @@ type
     function ExtraOptionFlag(const AOption: string): string; virtual; abstract;
   end;
 
+{ The CPU and OS PasBuild itself was built for, in FPC's names
+  ('x86_64', 'aarch64'; 'linux', 'freebsd', 'darwin', 'win64'). }
+function HostTargetCPU(): string;
+function HostTargetOS(): string;
+
 implementation
+
+function HostTargetCPU(): string;
+begin
+  {$IFDEF CPUAARCH64}
+  Result := 'aarch64';
+  {$ELSE}
+  Result := 'x86_64';
+  {$ENDIF}
+end;
+
+function HostTargetOS(): string;
+begin
+  {$IFDEF DARWIN}
+  Result := 'darwin';
+  {$ELSE}
+  {$IFDEF FREEBSD}
+  Result := 'freebsd';
+  {$ELSE}
+  {$IFDEF WINDOWS}
+  Result := 'win64';
+  {$ELSE}
+  Result := 'linux';
+  {$ENDIF}
+  {$ENDIF}
+  {$ENDIF}
+end;
 
 constructor TCompilerBackend.Create(const AExecutable: string);
 begin

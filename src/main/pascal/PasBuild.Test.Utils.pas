@@ -10,8 +10,6 @@
 
 program PasBuild.Test.Utils;
 
-{$mode objfpc}{$H+}
-
 uses
   Classes, SysUtils,
   PasBuild.Types,
@@ -56,7 +54,7 @@ begin
     else
       WriteLn('  No subdirectories found');
   finally
-    UnitPaths.Free;
+    UnitPaths.Free();
   end;
   WriteLn;
 
@@ -86,7 +84,7 @@ begin
 
   // Test conditional path filtering - IsConditionMet
   WriteLn('[Conditional Path - IsConditionMet]');
-  ActiveDefines := TStringList.Create;
+  ActiveDefines := TStringList.Create();
   try
     ActiveDefines.Add('DEBUG');
     ActiveDefines.Add('MY_CUSTOM_DEFINE');
@@ -112,16 +110,15 @@ begin
     // Test empty condition (always true)
     WriteLn('  Empty condition = ', TUtils.IsConditionMet('', ActiveDefines));
   finally
-    ActiveDefines.Free;
+    ActiveDefines.Free();
   end;
   WriteLn;
 
   // Test conditional path filtering - ScanForUnitPathsFiltered
   WriteLn('[Conditional Path - Filtered Unit Scanning]');
-  ConditionalPaths := TConditionalPathList.Create;
-  ActiveDefines := TStringList.Create;
+  ConditionalPaths := TConditionalPathList.Create();
+  ActiveDefines := TStringList.Create();
   try
-    ConditionalPaths.FreeObjects := True;
 
     // Simulate platform-specific paths
     ConditionalPaths.Add(TConditionalPath.Create('platform/x11', 'UNIX'));
@@ -140,11 +137,11 @@ begin
       else
         WriteLn('    (no subdirectories in src/main/pascal)');
     finally
-      UnitPaths.Free;
+      UnitPaths.Free();
     end;
   finally
-    ConditionalPaths.Free;
-    ActiveDefines.Free;
+    ConditionalPaths.Free();
+    ActiveDefines.Free();
   end;
   WriteLn;
 

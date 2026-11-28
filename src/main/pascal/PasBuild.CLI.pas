@@ -10,16 +10,15 @@
 
 unit PasBuild.CLI;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  StrUtils,
   Classes, SysUtils;
 
 const
-  PASBUILD_VERSION = {$I version.inc};
-  PASBUILD_BUILD_DATE = {$I build-date.inc};
+  PASBUILD_VERSION = {$EMBEDSTR '../../../target/version.inc'};
+  PASBUILD_BUILD_DATE = {$EMBEDSTR '../../../target/build-date.inc'};
 
 type
   { Valid build goals }
@@ -51,13 +50,13 @@ type
   { Command-line argument parser }
   TArgumentParser = class
   private
-    class function GoalToString(AGoal: TBuildGoal): string;
+    static function GoalToString(AGoal: TBuildGoal): string;
   public
-    class function GoalFromString(const AGoalStr: string): TBuildGoal;
-    class function ParseArguments: TCommandLineArgs;
-    class procedure ShowHelp;
-    class procedure ShowVersion;
-    class procedure ShowLicense;
+    static function GoalFromString(const AGoalStr: string): TBuildGoal;
+    static function ParseArguments: TCommandLineArgs;
+    static procedure ShowHelp;
+    static procedure ShowVersion;
+    static procedure ShowLicense;
   end;
 
 implementation
@@ -86,7 +85,7 @@ const
 
 { TArgumentParser }
 
-class function TArgumentParser.GoalFromString(const AGoalStr: string): TBuildGoal;
+static function TArgumentParser.GoalFromString(const AGoalStr: string): TBuildGoal;
 var
   GoalLower: string;
   G: TBuildGoal;
@@ -98,22 +97,30 @@ begin
   Result := bgUnknown;
 end;
 
-class function TArgumentParser.GoalToString(AGoal: TBuildGoal): string;
+static function TArgumentParser.GoalToString(AGoal: TBuildGoal): string;
 begin
   Result := GoalNames[AGoal];
 end;
 
-class function TArgumentParser.ParseArguments: TCommandLineArgs;
+{ AList replaced by the comma-separated items of AText. }
+procedure SetProfileIds(AList: TStringList; const AText: string);
 var
-  I: Integer;
+  Item: string;
+begin
+  AList.Clear();
+  for Item in SplitChar(AText, Ord(',')) do
+    AList.Add(Item);
+end;
+
+static function TArgumentParser.ParseArguments: TCommandLineArgs;
+var
+  I: Int;
   Arg: string;
 begin
   // Initialize result
   Result.Goal := bgUnknown;
   Result.GoalString := '';
-  Result.ProfileIds := TStringList.Create;
-  Result.ProfileIds.Delimiter := ',';
-  Result.ProfileIds.StrictDelimiter := True;
+  Result.ProfileIds := TStringList.Create();
   Result.ProjectFile := 'project.xml';  // Default
   Result.SelectedModule := '';  // Default: all modules
   Result.ForceAllModules := False;  // Default: respect activeByDefault
@@ -133,24 +140,24 @@ begin
 
   // Pre-pass: extract --compiler (or deprecated --fpc) from anywhere in args
   I := 1;
-  while I <= ParamCount do
+  while I <= ParamCount() do
   begin
     if ParamStr(I) = '--compiler' then
     begin
-      if I < ParamCount then
+      if I < ParamCount() then
         Result.CompilerExecutable := ParamStr(I + 1);
       Break;
     end
     else if (ParamStr(I) = '--fpc') and (Result.CompilerExecutable = '') then
     begin
-      if I < ParamCount then
+      if I < ParamCount() then
         Result.CompilerExecutable := ParamStr(I + 1);
     end;
     Inc(I);
   end;
 
   // No arguments provided
-  if ParamCount = 0 then
+  if ParamCount() = 0 then
   begin
     Result.ErrorMessage := 'No goal specified';
     Result.ShowHelp := True;
@@ -184,7 +191,7 @@ begin
 
   // Parse remaining arguments
   I := 2;
-  while I <= ParamCount do
+  while I <= ParamCount() do
   begin
     Arg := ParamStr(I);
 
@@ -192,13 +199,13 @@ begin
     if (Arg = '-p') or (Arg = '--profile') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a profile ID';
         Exit;
       end;
       // Parse comma-separated profile IDs (e.g., -p debug,logging)
-      Result.ProfileIds.DelimitedText := ParamStr(I);
+      SetProfileIds(Result.ProfileIds, ParamStr(I));
     end
     // Verbose flag
     else if (Arg = '-v') or (Arg = '--verbose') then
@@ -209,7 +216,7 @@ begin
     else if (Arg = '-f') or (Arg = '--file') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a file path';
         Exit;
@@ -220,7 +227,7 @@ begin
     else if (Arg = '-m') or (Arg = '--module') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a module name';
         Exit;
@@ -251,7 +258,7 @@ begin
     else if (Arg = '--archive-url') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a URL';
         Exit;
@@ -262,7 +269,7 @@ begin
     else if (Arg = '--registry') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a registry id';
         Exit;
@@ -278,7 +285,7 @@ begin
     else if (Arg = '--sha256') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a 64-character hex checksum';
         Exit;
@@ -289,7 +296,7 @@ begin
     else if (Arg = '--compiler') then
     begin
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a path to a Pascal compiler executable';
         Exit;
@@ -301,7 +308,7 @@ begin
     begin
       TUtils.LogWarning('--fpc is deprecated; use --compiler instead');
       Inc(I);
-      if I > ParamCount then
+      if I > ParamCount() then
       begin
         Result.ErrorMessage := 'Option ' + Arg + ' requires a path to the compiler executable';
         Exit;
@@ -318,13 +325,13 @@ begin
   end;
 end;
 
-class procedure TArgumentParser.ShowHelp;
+static procedure TArgumentParser.ShowHelp;
 var
   Plugins: TStringList;
-  I: Integer;
+  I: Int;
 begin
   WriteLn('Usage: pasbuild <goal> [options]');
-  WriteLn;
+  WriteLn();
   WriteLn('Goals:');
   WriteLn('  clean                   Delete all build artifacts');
   WriteLn('  process-resources       Copy resources to target directory');
@@ -341,20 +348,20 @@ begin
   WriteLn('  publish                 Publish package to registry');
 
   // List discovered plugins
-  Plugins := TPluginDiscovery.DiscoverAllPlugins;
+  Plugins := TPluginDiscovery.DiscoverAllPlugins();
   try
     if Plugins.Count > 0 then
     begin
-      WriteLn;
+      WriteLn();
       WriteLn('Plugins (external):');
       for I := 0 to Plugins.Count - 1 do
         WriteLn('  ', Plugins[I]);
     end;
   finally
-    Plugins.Free;
+    Plugins.Free();
   end;
 
-  WriteLn;
+  WriteLn();
   WriteLn('Options:');
   WriteLn('  -p <profile[,profile...]>    Activate build profile(s)');
   WriteLn('  --profile <id>               Activate build profile (same as -p)');
@@ -374,7 +381,7 @@ begin
   WriteLn('  -h, --help                   Show this help message');
   WriteLn('  --version                    Show version information');
   WriteLn('  --license                    Show license information');
-  WriteLn;
+  WriteLn();
   WriteLn('Examples:');
   WriteLn('  pasbuild compile                      # Build with default settings');
   WriteLn('  pasbuild compile -p debug             # Build with debug profile');
@@ -394,44 +401,44 @@ begin
   WriteLn('  pasbuild test                         # Run tests');
   WriteLn('  pasbuild package                      # Create release archive');
   WriteLn('  pasbuild init                         # Create new project');
-  WriteLn;
+  WriteLn();
 end;
 
-class procedure TArgumentParser.ShowVersion;
+static procedure TArgumentParser.ShowVersion;
 begin
   WriteLn('PasBuild version ', PASBUILD_VERSION);
   WriteLn('Build automation tool for Pascal projects');
   WriteLn('Built: ', PASBUILD_BUILD_DATE);
   WriteLn('Author: Graeme Geldenhuys');
-  WriteLn;
+  WriteLn();
 
   // Show which compiler is being used and its version
-  WriteLn('Compiler backend : ', TUtils.GetCompilerBackend.Name);
-  WriteLn('Compiler path    : ', TUtils.GetCompilerBackend.Executable);
+  WriteLn('Compiler backend : ', TUtils.GetCompilerBackend().Name());
+  WriteLn('Compiler path    : ', TUtils.GetCompilerBackend().Executable);
   WriteLn('Compiler version : ', TUtils.DetectCompilerVersion());
-  WriteLn;
+  WriteLn();
 end;
 
-class procedure TArgumentParser.ShowLicense;
+static procedure TArgumentParser.ShowLicense;
 begin
   WriteLn('BSD 3-Clause License');
-  WriteLn;
+  WriteLn();
   WriteLn('Copyright (c) 2025-2026 by Graeme Geldenhuys <graemeg@gmail.com>');
-  WriteLn;
+  WriteLn();
   WriteLn('Redistribution and use in source and binary forms, with or without');
   WriteLn('modification, are permitted provided that the following conditions are met:');
-  WriteLn;
+  WriteLn();
   WriteLn('1. Redistributions of source code must retain the above copyright notice, this');
   WriteLn('   list of conditions and the following disclaimer.');
-  WriteLn;
+  WriteLn();
   WriteLn('2. Redistributions in binary form must reproduce the above copyright notice,');
   WriteLn('   this list of conditions and the following disclaimer in the documentation');
   WriteLn('   and/or other materials provided with the distribution.');
-  WriteLn;
+  WriteLn();
   WriteLn('3. Neither the name of the copyright holder nor the names of its');
   WriteLn('   contributors may be used to endorse or promote products derived from');
   WriteLn('   this software without specific prior written permission.');
-  WriteLn;
+  WriteLn();
   WriteLn('THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"');
   WriteLn('AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE');
   WriteLn('IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE');
@@ -442,7 +449,7 @@ begin
   WriteLn('CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,');
   WriteLn('OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE');
   WriteLn('OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.');
-  WriteLn;
+  WriteLn();
 end;
 
 end.

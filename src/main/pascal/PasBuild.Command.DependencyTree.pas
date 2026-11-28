@@ -10,8 +10,6 @@
 
 unit PasBuild.Command.DependencyTree;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -38,7 +36,7 @@ type
       AProfileIds: TStringList; ARegistry: TModuleRegistry;
       const ASelectedModule: string = ''); reintroduce;
 
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
 
     property SelectedModule: string read FSelectedModule write FSelectedModule;
@@ -73,8 +71,7 @@ end;
 function TDependencyTreeCommand.GetDependencies: TBuildCommandList;
 begin
   { No prerequisite goals — dependency-tree never compiles anything }
-  Result := TBuildCommandList.Create;
-  Result.FreeObjects := False;
+  Result := TBuildCommandList.Create();
 end;
 
 function TDependencyTreeCommand.PackagingLabel(AType: TProjectType): string;
@@ -89,9 +86,9 @@ end;
 
 procedure TDependencyTreeCommand.PrintModuleDeps(AModule: TModuleInfo);
 var
-  I: Integer;
-  TotalDeps: Integer;
-  ItemIndex: Integer;
+  I: Int;
+  TotalDeps: Int;
+  ItemIndex: Int;
   Prefix: string;
   Header: string;
 begin
@@ -147,9 +144,9 @@ end;
 
 procedure TDependencyTreeCommand.PrintSingleProjectDeps;
 var
-  I: Integer;
-  TotalDeps: Integer;
-  ItemIndex: Integer;
+  I: Int;
+  TotalDeps: Int;
+  ItemIndex: Int;
   Prefix: string;
   Header: string;
 begin
@@ -180,15 +177,15 @@ begin
   end;
 end;
 
-function TDependencyTreeCommand.Execute: Integer;
+function TDependencyTreeCommand.Execute: Int;
 var
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
   FoundModule: TModuleInfo;
-  BuildOrder: TList;
+  BuildOrder: TList<TModuleInfo>;
 begin
   Result := 0;
-  TUtils.LogSeparator;
+  TUtils.LogSeparator();
 
   if FRegistry <> nil then
   begin
@@ -197,7 +194,7 @@ begin
       TUtils.LogInfo('Dependency Tree for module: ' + FSelectedModule)
     else
       TUtils.LogInfo('Dependency Tree');
-    TUtils.LogSeparator;
+    TUtils.LogSeparator();
 
     if FSelectedModule <> '' then
     begin
@@ -226,7 +223,7 @@ begin
     else
     begin
       { Show all modules in topological order (dependencies before dependents) }
-      BuildOrder := FRegistry.GetBuildOrder;
+      BuildOrder := FRegistry.GetBuildOrder();
       try
         for I := 0 to BuildOrder.Count - 1 do
         begin
@@ -235,7 +232,7 @@ begin
           PrintModuleDeps(Module);
         end;
       finally
-        BuildOrder.Free;
+        BuildOrder.Free();
       end;
     end;
   end
@@ -243,9 +240,9 @@ begin
   begin
     { Single-module path }
     TUtils.LogInfo('Dependency Tree');
-    TUtils.LogSeparator;
+    TUtils.LogSeparator();
     TUtils.LogInfo('');
-    PrintSingleProjectDeps;
+    PrintSingleProjectDeps();
   end;
 
   TUtils.LogInfo('');

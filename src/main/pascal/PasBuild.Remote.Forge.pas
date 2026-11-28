@@ -10,8 +10,6 @@
 
 unit PasBuild.Remote.Forge;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -22,14 +20,14 @@ type
 
   TForgeDetector = class
   public
-    class function DetectForge(const AUrl: string): TForgeType;
-    class procedure ParseGitHubRepo(const AUrl: string;
+    static function DetectForge(const AUrl: string): TForgeType;
+    static procedure ParseGitHubRepo(const AUrl: string;
       out AOwner, ARepo: string);
-    class procedure ParseGiteaRepo(const AUrl: string;
+    static procedure ParseGiteaRepo(const AUrl: string;
       out AOwner, ARepo: string);
-    class function GetTokenEnvVar(AForge: TForgeType): string;
-    class function LookupToken(AForge: TForgeType): string;
-    class function GetPublishBranchName(const AName, AVersion: string): string;
+    static function GetTokenEnvVar(AForge: TForgeType): string;
+    static function LookupToken(AForge: TForgeType): string;
+    static function GetPublishBranchName(const AName, AVersion: string): string;
   end;
 
   { Automates the fork -> branch -> commit -> pull-request workflow against
@@ -44,16 +42,16 @@ type
     FForkOwner: string;     // authenticated user; set by ForkRepository
     FDefaultBranch: string; // upstream default branch, cached
     function ApiRequest(const AMethod, AUrl, ABody: string;
-      out AResponse: string): Integer;
+      out AResponse: string): Int;
   public
     constructor Create(const AToken, AOwner, ARepo: string);
 
     { Request-body builders, exposed for unit testing. Bodies are built
       with fpjson so quoting/newline escaping is always correct. }
-    class function BuildCreateRefBody(const ABranchName, ASha: string): string;
-    class function BuildContentsBody(const AMessage, AContent, ABranch,
+    static function BuildCreateRefBody(const ABranchName, ASha: string): string;
+    static function BuildContentsBody(const AMessage, AContent, ABranch,
       AExistingSha: string): string;
-    class function BuildPullRequestBody(const ATitle, ABody, AHead,
+    static function BuildPullRequestBody(const ATitle, ABody, AHead,
       ABase: string): string;
 
     function GetAuthenticatedUser: string;
@@ -69,11 +67,11 @@ type
 
     { URL listing open pull requests on AOwner/ARepo whose head is
       AHeadOwner:ABranchName }
-    class function BuildOpenPullsUrl(const AOwner, ARepo, AHeadOwner,
+    static function BuildOpenPullsUrl(const AOwner, ARepo, AHeadOwner,
       ABranchName: string): string;
     { html_url of the first pull request in a GitHub list response; '' for
       an empty list or anything that is not a JSON array of PRs }
-    class function ParseFirstPullRequestUrl(const AJson: string): string;
+    static function ParseFirstPullRequestUrl(const AJson: string): string;
     { html_url of an open pull request from ABranchName (on the fork used
       by ForkRepository), or '' when there is none }
     function FindOpenPullRequest(const ABranchName: string): string;
@@ -87,7 +85,8 @@ type
 implementation
 
 uses
-  fphttpclient, ssockets, fpjson, jsonparser, base64, opensslsockets,
+  StrUtils, Generics.Collections, Net.Http.Client, Net.Http.Client.Tls,
+  Json.Types, Json.Reader, Encoding.Base64,
   PasBuild.Utils,
   PasBuild.Remote;
 
@@ -99,27 +98,42 @@ const
 { Extract the host component of a URL (no scheme, path or port). }
 function ExtractUrlHost(const AUrl: string): string;
 var
-  P: Integer;
+  P: Int;
 begin
   Result := AUrl;
   P := Pos('://', Result);
-  if P > 0 then
-    Delete(Result, 1, P + 2);
+  if P >= 0 then
+    Result := Copy(Result, P + 3, Length(Result) - P - 3);
   P := Pos('/', Result);
-  if P > 0 then
-    Result := Copy(Result, 1, P - 1);
+  if P >= 0 then
+    Result := Copy(Result, 0, P);
   P := Pos(':', Result);
-  if P > 0 then
-    Result := Copy(Result, 1, P - 1);
+  if P >= 0 then
+    Result := Copy(Result, 0, P);
   Result := LowerCase(Result);
 end;
 
 function HostMatches(const AHost, ADomain: string): Boolean;
 begin
   Result := (AHost = ADomain) or
-    ((Length(AHost) > Length(ADomain)) and
-     (Copy(AHost, Length(AHost) - Length(ADomain), Length(ADomain) + 1) =
-      '.' + ADomain));
+    ((Length(AHost) > Length(ADomain)) and EndsStr('.' + ADomain, AHost));
+end;
+
+{ The node at the dotted APath ('object.sha') under ADoc; nil when a step
+  is missing or not an object. }
+function JsonAtPath(ADoc: TJSONData; const APath: string): TJSONData;
+var
+  Steps: TList<string>;
+  I: Int;
+begin
+  Result := ADoc;
+  Steps := SplitChar(APath, Ord('.'));
+  for I := 0 to Steps.Count - 1 do
+  begin
+    if (Result = nil) or (Result.JSONType <> jtObject) then
+      Exit(nil);
+    Result := TJSONObject(Result).Find(Steps[I]);
+  end;
 end;
 
 { Parse AJson and return the string at APath. False when the document is
@@ -138,21 +152,17 @@ begin
   except
     Exit;
   end;
-  try
-    Node := Doc.FindPath(APath);
-    if Assigned(Node) and not Node.IsNull then
-    begin
-      AValue := Node.AsString;
-      Result := True;
-    end;
-  finally
-    Doc.Free;
+  Node := JsonAtPath(Doc, APath);
+  if (Node <> nil) and not Node.IsNull() then
+  begin
+    AValue := Node.AsString;
+    Result := True;
   end;
 end;
 
 { TForgeDetector }
 
-class function TForgeDetector.DetectForge(const AUrl: string): TForgeType;
+static function TForgeDetector.DetectForge(const AUrl: string): TForgeType;
 var
   Host: string;
 begin
@@ -164,7 +174,7 @@ begin
     Exit(ftGitHub);
 
   if (Host = 'codeberg.org') or HostMatches(Host, 'codeberg.org') or
-     (Copy(Host, 1, 6) = 'gitea.') then
+     (Copy(Host, 0, 6) = 'gitea.') then
     Exit(ftGitea);
 
   if (Host = 'sr.ht') or HostMatches(Host, 'sr.ht') then
@@ -173,11 +183,11 @@ begin
   Result := ftUnknown;
 end;
 
-class procedure TForgeDetector.ParseGitHubRepo(const AUrl: string;
+static procedure TForgeDetector.ParseGitHubRepo(const AUrl: string;
   out AOwner, ARepo: string);
 var
   Path, CleanUrl: string;
-  SlashPos: Integer;
+  SlashPos: Int;
 begin
   AOwner := '';
   ARepo := '';
@@ -188,43 +198,43 @@ begin
   if CleanUrl = '' then
     Exit;
 
-  if Pos('raw.githubusercontent.com', CleanUrl) > 0 then
+  if Pos('raw.githubusercontent.com', CleanUrl) >= 0 then
   begin
     Path := Copy(CleanUrl, Pos('raw.githubusercontent.com/', CleanUrl) +
       Length('raw.githubusercontent.com/'), MaxInt);
     SlashPos := Pos('/', Path);
     if SlashPos > 0 then
     begin
-      AOwner := Copy(Path, 1, SlashPos - 1);
+      AOwner := Copy(Path, 0, SlashPos - 1);
       Path := Copy(Path, SlashPos + 1, MaxInt);
       SlashPos := Pos('/', Path);
       if SlashPos > 0 then
-        ARepo := Copy(Path, 1, SlashPos - 1)
+        ARepo := Copy(Path, 0, SlashPos - 1)
       else
         ARepo := Path;
     end;
   end
-  else if Pos('github.com', CleanUrl) > 0 then
+  else if Pos('github.com', CleanUrl) >= 0 then
   begin
     Path := Copy(CleanUrl, Pos('github.com/', CleanUrl) +
       Length('github.com/'), MaxInt);
     SlashPos := Pos('/', Path);
     if SlashPos > 0 then
     begin
-      AOwner := Copy(Path, 1, SlashPos - 1);
+      AOwner := Copy(Path, 0, SlashPos - 1);
       ARepo := Copy(Path, SlashPos + 1, MaxInt);
       SlashPos := Pos('/', ARepo);
       if SlashPos > 0 then
-        ARepo := Copy(ARepo, 1, SlashPos - 1);
+        ARepo := Copy(ARepo, 0, SlashPos - 1);
     end;
   end;
 end;
 
-class procedure TForgeDetector.ParseGiteaRepo(const AUrl: string;
+static procedure TForgeDetector.ParseGiteaRepo(const AUrl: string;
   out AOwner, ARepo: string);
 var
   Path: string;
-  SlashPos, HostEnd: Integer;
+  SlashPos, HostEnd: Int;
 begin
   AOwner := '';
   ARepo := '';
@@ -245,15 +255,15 @@ begin
   SlashPos := Pos('/', Path);
   if SlashPos > 0 then
   begin
-    AOwner := Copy(Path, 1, SlashPos - 1);
+    AOwner := Copy(Path, 0, SlashPos - 1);
     ARepo := Copy(Path, SlashPos + 1, MaxInt);
     SlashPos := Pos('/', ARepo);
     if SlashPos > 0 then
-      ARepo := Copy(ARepo, 1, SlashPos - 1);
+      ARepo := Copy(ARepo, 0, SlashPos - 1);
   end;
 end;
 
-class function TForgeDetector.GetTokenEnvVar(AForge: TForgeType): string;
+static function TForgeDetector.GetTokenEnvVar(AForge: TForgeType): string;
 begin
   case AForge of
     ftGitHub: Result := 'PASBUILD_GITHUB_TOKEN';
@@ -263,7 +273,7 @@ begin
   end;
 end;
 
-class function TForgeDetector.LookupToken(AForge: TForgeType): string;
+static function TForgeDetector.LookupToken(AForge: TForgeType): string;
 var
   EnvVar: string;
 begin
@@ -277,7 +287,7 @@ begin
     Result := GetEnvironmentVariable('GITHUB_TOKEN');
 end;
 
-class function TForgeDetector.GetPublishBranchName(
+static function TForgeDetector.GetPublishBranchName(
   const AName, AVersion: string): string;
 begin
   Result := 'publish/' + AName + '-' + AVersion;
@@ -287,7 +297,7 @@ end;
 
 constructor TGitHubForge.Create(const AToken, AOwner, ARepo: string);
 begin
-  inherited Create;
+  inherited Create();
   FToken := AToken;
   FOwner := AOwner;
   FRepo := ARepo;
@@ -295,112 +305,93 @@ begin
   FDefaultBranch := '';
 end;
 
-class function TGitHubForge.BuildCreateRefBody(const ABranchName,
+static function TGitHubForge.BuildCreateRefBody(const ABranchName,
   ASha: string): string;
 var
   Obj: TJSONObject;
 begin
-  Obj := TJSONObject.Create;
+  Obj := TJSONObject.Create();
   try
     Obj.Add('ref', 'refs/heads/' + ABranchName);
     Obj.Add('sha', ASha);
-    Result := Obj.AsJSON;
+    Result := Obj.AsJSON();
   finally
-    Obj.Free;
+    Obj.Free();
   end;
 end;
 
-class function TGitHubForge.BuildContentsBody(const AMessage, AContent,
+static function TGitHubForge.BuildContentsBody(const AMessage, AContent,
   ABranch, AExistingSha: string): string;
 var
   Obj: TJSONObject;
 begin
-  Obj := TJSONObject.Create;
+  Obj := TJSONObject.Create();
   try
     Obj.Add('message', AMessage);
-    Obj.Add('content', EncodeStringBase64(AContent));
+    Obj.Add('content', Base64Encode(AContent));
     Obj.Add('branch', ABranch);
     if AExistingSha <> '' then
       Obj.Add('sha', AExistingSha);
-    Result := Obj.AsJSON;
+    Result := Obj.AsJSON();
   finally
-    Obj.Free;
+    Obj.Free();
   end;
 end;
 
-class function TGitHubForge.BuildPullRequestBody(const ATitle, ABody, AHead,
+static function TGitHubForge.BuildPullRequestBody(const ATitle, ABody, AHead,
   ABase: string): string;
 var
   Obj: TJSONObject;
 begin
-  Obj := TJSONObject.Create;
+  Obj := TJSONObject.Create();
   try
     Obj.Add('title', ATitle);
     Obj.Add('body', ABody);
     Obj.Add('head', AHead);
     Obj.Add('base', ABase);
-    Result := Obj.AsJSON;
+    Result := Obj.AsJSON();
   finally
-    Obj.Free;
+    Obj.Free();
   end;
 end;
 
 function TGitHubForge.ApiRequest(const AMethod, AUrl, ABody: string;
-  out AResponse: string): Integer;
+  out AResponse: string): Int;
 var
-  Client: TFPHTTPClient;
-  BodyStream: TStringStream;
-  RespStream: TStringStream;
+  Client: THttpClient;
+  Headers: TList<string>;
+  Response: THttpClientResponse;
 begin
   Result := 0;
   AResponse := '';
 
-  Client := TFPHTTPClient.Create(nil);
-  BodyStream := nil;
-  RespStream := TStringStream.Create('');
+  Client := THttpClient.Create();
+  Headers := TList<string>.Create();
+  Headers.Add('Authorization: Bearer ' + FToken);
+  Headers.Add('Accept: application/vnd.github+json');
+  Headers.Add('User-Agent: PasBuild/1.0');
+  if ABody <> '' then
+    Headers.Add('Content-Type: application/json');
+
+  // The client verifies the server's certificate: the Authorization header
+  // carries the user's token.  Every status is returned, so the caller
+  // gets the real status code and error body.
   try
-    Client.AddHeader('Authorization', 'Bearer ' + FToken);
-    Client.AddHeader('Accept', 'application/vnd.github+json');
-    Client.AddHeader('User-Agent', 'PasBuild/1.0');
-    Client.AllowRedirect := True;
-    // The Authorization header carries the user's token; without peer
-    // verification an on-path attacker could intercept it
-    AttachTlsVerification(Client);
-
-    if ABody <> '' then
+    Response := Client.Request(AMethod, AUrl, Headers, ABody);
+  except
+    on E: Exception do
     begin
-      Client.AddHeader('Content-Type', 'application/json');
-      BodyStream := TStringStream.Create(ABody);
-      Client.RequestBody := BodyStream;
+      TUtils.LogError('GitHub API connection failed: ' + E.Message);
+      Exit;
     end;
-
-    try
-      // Empty allowed-codes list: never raise on HTTP status, so the
-      // caller always gets the real status code and error body
-      Client.HTTPMethod(AMethod, AUrl, RespStream, []);
-      Result := Client.ResponseStatusCode;
-      AResponse := RespStream.DataString;
-    except
-      on E: ESocketError do
-        TUtils.LogError('GitHub API connection failed: ' + E.Message);
-      on E: EHTTPClient do
-      begin
-        Result := Client.ResponseStatusCode;
-        AResponse := RespStream.DataString;
-        if Result = 0 then
-          TUtils.LogError('GitHub API request failed: ' + E.Message);
-      end;
-    end;
-  finally
-    RespStream.Free;
-    BodyStream.Free;
-    Client.Free;
   end;
+  Result := Response.Status;
+  AResponse := Response.Body;
 end;
 
 function TGitHubForge.GetAuthenticatedUser: string;
 var
-  Status: Integer;
+  Status: Int;
   Response: string;
 begin
   Result := '';
@@ -418,7 +409,7 @@ end;
 
 function TGitHubForge.GetDefaultBranch: string;
 var
-  Status: Integer;
+  Status: Int;
   Response: string;
 begin
   if FDefaultBranch <> '' then
@@ -441,12 +432,12 @@ end;
 
 function TGitHubForge.ForkRepository: Boolean;
 var
-  Status, Attempt: Integer;
+  Status, Attempt: Int;
   Response: string;
 begin
   Result := False;
 
-  FForkOwner := GetAuthenticatedUser;
+  FForkOwner := GetAuthenticatedUser();
   if FForkOwner = '' then
     Exit;
 
@@ -487,7 +478,7 @@ end;
 
 function TGitHubForge.CreateBranch(const ABranchName: string): Boolean;
 var
-  Status: Integer;
+  Status: Int;
   Response, BaseBranch, BaseSha, BranchOwner: string;
 begin
   Result := False;
@@ -496,7 +487,7 @@ begin
   if BranchOwner = '' then
     BranchOwner := FOwner;
 
-  BaseBranch := GetDefaultBranch;
+  BaseBranch := GetDefaultBranch();
   if BaseBranch = '' then
     Exit;
 
@@ -543,7 +534,7 @@ end;
 function TGitHubForge.CreateOrUpdateFile(const ABranchName, AFilePath,
   AContent, AMessage: string): Boolean;
 var
-  Status: Integer;
+  Status: Int;
   Response, ExistingSha, FileOwner: string;
 begin
   Result := False;
@@ -574,17 +565,16 @@ begin
     [AFilePath, Status, Response]));
 end;
 
-class function TGitHubForge.BuildOpenPullsUrl(const AOwner, ARepo,
+static function TGitHubForge.BuildOpenPullsUrl(const AOwner, ARepo,
   AHeadOwner, ABranchName: string): string;
 begin
   Result := GITHUB_API + '/repos/' + AOwner + '/' + ARepo +
     '/pulls?state=open&head=' + AHeadOwner + ':' + ABranchName;
 end;
 
-class function TGitHubForge.ParseFirstPullRequestUrl(const AJson: string): string;
+static function TGitHubForge.ParseFirstPullRequestUrl(const AJson: string): string;
 var
-  Doc: TJSONData;
-  First: TJSONData;
+  Doc, First, Url: TJSONData;
 begin
   Result := '';
   try
@@ -592,21 +582,21 @@ begin
   except
     Exit;
   end;
-  try
-    if (Doc.JSONType = jtArray) and (Doc.Count > 0) then
+  if (Doc.JSONType = jtArray) and (Doc.Count > 0) then
+  begin
+    First := TJSONArray(Doc).Items[0];
+    if First.JSONType = jtObject then
     begin
-      First := TJSONArray(Doc).Items[0];
-      if First.JSONType = jtObject then
-        Result := TJSONObject(First).Get('html_url', '');
+      Url := TJSONObject(First).Find('html_url');
+      if (Url <> nil) and (Url.JSONType = jtString) then
+        Result := Url.AsString;
     end;
-  finally
-    Doc.Free;
   end;
 end;
 
 function TGitHubForge.FindOpenPullRequest(const ABranchName: string): string;
 var
-  Status: Integer;
+  Status: Int;
   Response, HeadOwner: string;
 begin
   Result := '';
@@ -622,12 +612,12 @@ end;
 function TGitHubForge.CreatePullRequest(const ABranchName, ATitle,
   ABody: string): string;
 var
-  Status: Integer;
+  Status: Int;
   Response, Head, BaseBranch: string;
 begin
   Result := '';
 
-  BaseBranch := GetDefaultBranch;
+  BaseBranch := GetDefaultBranch();
   if BaseBranch = '' then
     Exit;
 

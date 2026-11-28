@@ -10,12 +10,7 @@
 
 program PasBuild;
 
-{$mode objfpc}{$H+}
-
 uses
-  {$IFDEF UNIX}
-  cthreads,
-  {$ENDIF}
   SysUtils,
   PasBuild.Types,
   PasBuild.Config,
@@ -56,9 +51,12 @@ var
   PhaseInfo: TPluginPhaseInfo;
   CompilerPath: string;
 
+{ The whole run; its result is the process exit code. }
+function RunPasBuild(): Int;
 begin
+  Result := 0;
   // Parse command line arguments
-  Args := TArgumentParser.ParseArguments;
+  Args := TArgumentParser.ParseArguments();
 
   // Suppress informational output for machine-consumable commands
   TUtils.QuietMode := Args.Goal = bgResolve;
@@ -84,11 +82,11 @@ begin
     // Expand relative paths to absolute now, before SetCurrentDir changes CWD
     // to the module directory.  Plain names like 'fpc' (no path separator) are
     // left unchanged so the shell can still find them via PATH.
-    if (Pos('/', CompilerPath) > 0) or (Pos('\', CompilerPath) > 0) then
+    if (Pos('/', CompilerPath) >= 0) or (Pos('\', CompilerPath) >= 0) then
       CompilerPath := ExpandFileName(CompilerPath);
     TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
-    TUtils.GetCompilerBackend.NoIncremental := Args.NoIncremental;
-    TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend.Name
+    TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
+    TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend().Name()
       + ' (' + CompilerPath + ')');
   end;
 
@@ -98,29 +96,29 @@ begin
     if Args.ErrorMessage <> '' then
     begin
       TUtils.LogError(Args.ErrorMessage);
-      WriteLn;
+      WriteLn();
     end;
-    TArgumentParser.ShowHelp;
+    TArgumentParser.ShowHelp();
     if Args.ErrorMessage <> '' then
-      ExitCode := 1
+      Result := 1
     else
-      ExitCode := 0;
+      Result := 0;
     Exit;
   end;
 
   // Handle version
   if Args.ShowVersion then
   begin
-    TArgumentParser.ShowVersion;
-    ExitCode := 0;
+    TArgumentParser.ShowVersion();
+    Result := 0;
     Exit;
   end;
 
   // Handle license
   if Args.ShowLicense then
   begin
-    TArgumentParser.ShowLicense;
-    ExitCode := 0;
+    TArgumentParser.ShowLicense();
+    Result := 0;
     Exit;
   end;
 
@@ -129,14 +127,14 @@ begin
   // e.g.: pasbuild compile -f ../../../project.xml
   if Args.Goal <> bgInit then
   begin
-    OriginalDir := GetCurrentDir;
+    OriginalDir := TUtils.CurrentDir();
     ProjectDir := ExtractFilePath(ExpandFileName(Args.ProjectFile));
     if ProjectDir <> '' then
     begin
       if not SetCurrentDir(ProjectDir) then
       begin
         TUtils.LogError('Cannot change to project directory: ' + ProjectDir);
-        ExitCode := 1;
+        Result := 1;
         Exit;
       end;
       if not SameText(ExcludeTrailingPathDelimiter(ProjectDir),
@@ -150,7 +148,7 @@ begin
   // aggregator project root (Maven-style auto-detection).
   if Args.Goal <> bgInit then
   begin
-    ProjectDir := TConfigLoader.FindProjectRoot(GetCurrentDir);
+    ProjectDir := TConfigLoader.FindProjectRoot(TUtils.CurrentDir());
     if ProjectDir <> '' then
     begin
       TUtils.LogInfo('Detected module directory - changing to project root: ' +
@@ -158,7 +156,7 @@ begin
       if not SetCurrentDir(ProjectDir) then
       begin
         TUtils.LogError('Cannot change to project root: ' + ProjectDir);
-        ExitCode := 1;
+        Result := 1;
         Exit;
       end;
     end;
@@ -168,7 +166,7 @@ begin
   if Args.Goal = bgInit then
   begin
     // Init goal creates project.xml, so create empty config
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
   end
   else
   begin
@@ -178,13 +176,13 @@ begin
     on E: EProjectConfigError do
     begin
       TUtils.LogError(E.Message);
-      ExitCode := 1;
+      Result := 1;
       Exit;
     end;
     on E: Exception do
     begin
       TUtils.LogError('Failed to load ' + Args.ProjectFile + ': ' + E.Message);
-      ExitCode := 1;
+      Result := 1;
       Exit;
     end;
     end;
@@ -200,7 +198,7 @@ begin
       on E: EProjectConfigError do
       begin
         TUtils.LogError(E.Message);
-        ExitCode := 1;
+        Result := 1;
         Exit;
       end;
       end;
@@ -224,17 +222,17 @@ begin
           on E: EDependencyError do
           begin
             TUtils.LogError(E.Message);
-            ExitCode := 1;
+            Result := 1;
             Exit;
           end;
         end;
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     end;
 
     // Create command executor
-    Executor := TCommandExecutor.Create;
+    Executor := TCommandExecutor.Create();
     Registry := nil;
     try
       Command := nil;
@@ -292,7 +290,7 @@ begin
               begin
                 TUtils.LogError('Cannot publish an aggregator project. ' +
                   'Use -m <module> to select a library module to publish.');
-                ExitCode := 1;
+                Result := 1;
                 Exit;
               end;
               try
@@ -304,7 +302,7 @@ begin
                 on E: EPublishError do
                 begin
                   TUtils.LogError(E.Message);
-                  ExitCode := 1;
+                  Result := 1;
                   Exit;
                 end;
               end;
@@ -331,13 +329,13 @@ begin
         on E: EProjectConfigError do
         begin
           TUtils.LogError('Multi-module project discovery failed: ' + E.Message);
-          ExitCode := 1;
+          Result := 1;
           Exit;
         end;
         on E: Exception do
         begin
           TUtils.LogError('Error discovering modules: ' + E.Message);
-          ExitCode := 1;
+          Result := 1;
           Exit;
         end;
         end;
@@ -397,7 +395,7 @@ begin
             if PluginPath = '' then
             begin
               TUtils.LogError('Unknown goal: ' + Args.GoalString);
-              ExitCode := 1;
+              Result := 1;
               Exit;
             end;
 
@@ -416,20 +414,24 @@ begin
       begin
         try
           Command.Verbose := Args.Verbose;
-          ExitCode := Executor.Execute(Command);
+          Result := Executor.Execute(Command);
         finally
-          Command.Free;
+          Command.Free();
         end;
       end;
 
     finally
       if Registry <> nil then
-        Registry.Free;
-      Executor.Free;
+        Registry.Free();
+      Executor.Free();
     end;
 
   finally
-    Args.ProfileIds.Free;
-    Config.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
+    Config.Free();
   end;
+end;
+
+begin
+  Halt(RunPasBuild());
 end.

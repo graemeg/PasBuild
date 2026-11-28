@@ -10,8 +10,6 @@
 
 unit PasBuild.Compiler.FPC;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -54,7 +52,7 @@ end;
 function TFPCBackend.GetVersion: string;
 var
   Output: string;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
   ExitCode := TUtils.ExecuteProcessWithCapture(Executable + ' -iV', Output);
   if ExitCode = 0 then

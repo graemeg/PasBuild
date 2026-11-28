@@ -10,8 +10,6 @@
 
 unit PasBuild.Compiler.Factory;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -26,7 +24,7 @@ type
     when detection is inconclusive. }
   TCompilerBackendFactory = class
   public
-    class function CreateFromExecutable(const AExecutable: string): TCompilerBackend;
+    static function CreateFromExecutable(const AExecutable: string): TCompilerBackend;
   end;
 
 implementation
@@ -37,20 +35,20 @@ uses
   PasBuild.Compiler.FPC,
   PasBuild.Compiler.Blaise;
 
-class function TCompilerBackendFactory.CreateFromExecutable(
+static function TCompilerBackendFactory.CreateFromExecutable(
   const AExecutable: string): TCompilerBackend;
 var
   Output: string;
   FirstLine: string;
-  P: Integer;
+  P: Int;
 begin
   TUtils.ExecuteProcessWithCapture(AExecutable + ' --help', Output);
   FirstLine := Output;
   P := Pos(LineEnding, FirstLine);
   if P > 0 then
-    FirstLine := Copy(FirstLine, 1, P - 1);
+    FirstLine := Copy(FirstLine, 0, P - 1);
 
-  if Pos('Blaise', FirstLine) > 0 then
+  if Pos('Blaise', FirstLine) >= 0 then
     Result := TBlaiseBackend.Create(AExecutable)
   else
     Result := TFPCBackend.Create(AExecutable);

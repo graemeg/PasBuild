@@ -10,11 +10,10 @@
 
 unit PasBuild.Remote.Builder;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  StrUtils,
   Classes, SysUtils,
   PasBuild.Dependencies,
   PasBuild.Remote.Manifest;
@@ -25,18 +24,18 @@ type
   TRemoteBuilder = class
   private
     FVerbose: Boolean;
-    FConnectTimeout: Integer;
-    FReadTimeout: Integer;
+    FConnectTimeout: Int;
+    FReadTimeout: Int;
   public
-    constructor Create(AConnectTimeout: Integer = 30;
-      AReadTimeout: Integer = 60);
+    constructor Create(AConnectTimeout: Int = 30;
+      AReadTimeout: Int = 60);
 
     procedure BuildAndInstall(AManifest: TReleaseManifest);
 
-    class function DetectProjectRoot(const AExtractDir: string): string;
-    class procedure ExtractArchive(const AZipPath, ADestDir: string);
-    class function GetDownloadCachePath(const AName, AVersion: string): string;
-    class function GetBuildExtractPath(const AName, AVersion: string): string;
+    static function DetectProjectRoot(const AExtractDir: string): string;
+    static procedure ExtractArchive(const AZipPath, ADestDir: string);
+    static function GetDownloadCachePath(const AName, AVersion: string): string;
+    static function GetBuildExtractPath(const AName, AVersion: string): string;
 
     property Verbose: Boolean read FVerbose write FVerbose;
   end;
@@ -44,67 +43,44 @@ type
 implementation
 
 uses
-  Zipper,
-  {$IFDEF UNIX}BaseUnix,{$ENDIF}
+  Generics.Collections, IO.Files, Compression.Zip,
   PasBuild.Utils,
   PasBuild.Remote,
   PasBuild.Crypto.SHA256;
 
 function DeleteDirectoryRecursive(const ADirName: string): Boolean;
-var
-  SearchRec: TSearchRec;
-  FilePath: string;
 begin
   Result := True;
-  if FindFirst(IncludeTrailingPathDelimiter(ADirName) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FilePath := IncludeTrailingPathDelimiter(ADirName) + SearchRec.Name;
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-          begin
-            if not DeleteDirectoryRecursive(FilePath) then
-              Result := False;
-          end
-          else
-          begin
-            if not DeleteFile(FilePath) then
-              Result := False;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+  try
+    if GetFileKind(ADirName, False) <> fkNone then
+      DeleteTree(ADirName);
+  except
+    Result := False;
   end;
-  if Result then
-    Result := RemoveDir(ADirName);
 end;
 
 { TRemoteBuilder }
 
-constructor TRemoteBuilder.Create(AConnectTimeout: Integer;
-  AReadTimeout: Integer);
+constructor TRemoteBuilder.Create(AConnectTimeout: Int;
+  AReadTimeout: Int);
 begin
-  inherited Create;
+  inherited Create();
   FVerbose := False;
   FConnectTimeout := AConnectTimeout;
   FReadTimeout := AReadTimeout;
 end;
 
-class function TRemoteBuilder.GetDownloadCachePath(
+static function TRemoteBuilder.GetDownloadCachePath(
   const AName, AVersion: string): string;
 begin
-  Result := TUtils.GetDownloadCacheDir + DirectorySeparator +
+  Result := TUtils.GetDownloadCacheDir() + DirectorySeparator +
     AName + '-' + AVersion + '-src.zip';
 end;
 
-class function TRemoteBuilder.GetBuildExtractPath(
+static function TRemoteBuilder.GetBuildExtractPath(
   const AName, AVersion: string): string;
 begin
-  Result := TUtils.GetBuildCacheDir + DirectorySeparator +
+  Result := TUtils.GetBuildCacheDir() + DirectorySeparator +
     AName + '-' + AVersion;
 end;
 
@@ -117,17 +93,17 @@ var
 begin
   Result := True;
 
-  Normalized := StringReplace(AEntryName, '\', '/', [rfReplaceAll]);
+  Normalized := ReplaceAll(AEntryName, '\', '/');
   if Normalized = '' then
     Exit;
-  if Normalized[1] = '/' then
+  if Normalized[0] = Ord('/') then
     Exit;
-  if (Length(Normalized) >= 2) and (Normalized[2] = ':') then
+  if (Length(Normalized) >= 2) and (Normalized[1] = Ord(':')) then
     Exit;
   if (Normalized = '..') or
-     (Copy(Normalized, 1, 3) = '../') or
-     (Pos('/../', Normalized) > 0) or
-     (Copy(Normalized, Length(Normalized) - 2, 3) = '/..') then
+     StartsStr('../', Normalized) or
+     (Pos('/../', Normalized) >= 0) or
+     EndsStr('/..', Normalized) then
     Exit;
 
   Result := False;
@@ -141,25 +117,25 @@ end;
 procedure NormaliseExtractedPermissions(const ADir: string);
 {$IFDEF UNIX}
 var
-  SearchRec: TSearchRec;
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
   Path: string;
 begin
-  FpChmod(ADir, &755);
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
+  SetPermissions(ADir, &755);
   try
-    repeat
-      if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-        Continue;
-      Path := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-      if (SearchRec.Attr and faSymLink) <> 0 then
-        Continue;
-      if (SearchRec.Attr and faDirectory) <> 0 then
-        NormaliseExtractedPermissions(Path)
-      else
-        FpChmod(Path, &644);
-    until FindNext(SearchRec) <> 0;
-  finally
-    FindClose(SearchRec);
+    Entries := ListDirectory(ADir);
+  except
+    Exit;
+  end;
+  for E in Entries do
+  begin
+    Path := IncludeTrailingPathDelimiter(ADir) + E.Name;
+    if E.Kind = fkSymlink then
+      Continue;
+    if E.Kind = fkDirectory then
+      NormaliseExtractedPermissions(Path)
+    else
+      SetPermissions(Path, &644);
   end;
 end;
 {$ELSE}
@@ -168,39 +144,31 @@ begin
 end;
 {$ENDIF}
 
-class procedure TRemoteBuilder.ExtractArchive(const AZipPath, ADestDir: string);
+static procedure TRemoteBuilder.ExtractArchive(const AZipPath, ADestDir: string);
 var
-  Unzip: TUnZipper;
-  I: Integer;
+  Unzip: TZipReader;
+  I: Int;
   EntryName: string;
 begin
-  Unzip := TUnZipper.Create;
-  try
-    Unzip.FileName := AZipPath;
-    Unzip.OutputPath := ADestDir;
-    Unzip.Examine;
-
-    for I := 0 to Unzip.Entries.Count - 1 do
-    begin
-      EntryName := Unzip.Entries[I].ArchiveFileName;
-      if IsUnsafeArchiveEntryName(EntryName) then
-        raise EBuildPipelineError.CreateFmt(
-          'Archive "%s" contains an entry with an unsafe path: "%s". ' +
-          'Extraction aborted to prevent writing outside the target directory.',
-          [AZipPath, EntryName]);
-    end;
-
-    Unzip.UnZipAllFiles;
-  finally
-    Unzip.Free;
+  Unzip := TZipReader.Create(AZipPath);
+  for I := 0 to Unzip.Count - 1 do
+  begin
+    EntryName := Unzip.Entries[I].Name;
+    if IsUnsafeArchiveEntryName(EntryName) then
+      raise EBuildPipelineError.CreateFmt(
+        'Archive "%s" contains an entry with an unsafe path: "%s". ' +
+        'Extraction aborted to prevent writing outside the target directory.',
+        [AZipPath, EntryName]);
   end;
+  ForceDirectories(ADestDir);
+  Unzip.ExtractAll(ADestDir);
+  Unzip.Close();
   NormaliseExtractedPermissions(ADestDir);
 end;
 
-class function TRemoteBuilder.DetectProjectRoot(
+static function TRemoteBuilder.DetectProjectRoot(
   const AExtractDir: string): string;
 var
-  SearchRec: TSearchRec;
   SubDirs: TStringList;
   ProjectXmlPath: string;
 begin
@@ -208,31 +176,13 @@ begin
   if FileExists(ProjectXmlPath) then
     Exit(ExcludeTrailingPathDelimiter(AExtractDir));
 
-  SubDirs := TStringList.Create;
-  try
-    if FindFirst(IncludeTrailingPathDelimiter(AExtractDir) + '*',
-      faDirectory, SearchRec) = 0 then
-    begin
-      try
-        repeat
-          if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') and
-             ((SearchRec.Attr and faDirectory) = faDirectory) then
-            SubDirs.Add(SearchRec.Name);
-        until FindNext(SearchRec) <> 0;
-      finally
-        FindClose(SearchRec);
-      end;
-    end;
-
-    if SubDirs.Count = 1 then
-    begin
-      ProjectXmlPath := IncludeTrailingPathDelimiter(AExtractDir) +
-        SubDirs[0] + DirectorySeparator + 'project.xml';
-      if FileExists(ProjectXmlPath) then
-        Exit(IncludeTrailingPathDelimiter(AExtractDir) + SubDirs[0]);
-    end;
-  finally
-    SubDirs.Free;
+  SubDirs := TUtils.ListNames(AExtractDir, True);
+  if SubDirs.Count = 1 then
+  begin
+    ProjectXmlPath := IncludeTrailingPathDelimiter(AExtractDir) +
+      SubDirs[0] + DirectorySeparator + 'project.xml';
+    if FileExists(ProjectXmlPath) then
+      Exit(IncludeTrailingPathDelimiter(AExtractDir) + SubDirs[0]);
   end;
 
   raise EBuildPipelineError.CreateFmt(
@@ -248,7 +198,7 @@ var
   PasBuildExe, CompilerExe, Output: string;
   SubArgs: array of string;
   SubEnv: TStringList;
-  ExitCode: Integer;
+  ExitCode: Int;
 
   procedure BuildSubprocessArgs(const AGoal: string);
   begin
@@ -297,7 +247,7 @@ begin
       Client.DownloadFile(AManifest.OriginUrl, DownloadPath,
         AManifest.OriginSHA256);
     finally
-      Client.Free;
+      Client.Free();
     end;
 
     TUtils.LogInfo('  Download complete, checksum verified');
@@ -329,18 +279,18 @@ begin
   ProjectRoot := DetectProjectRoot(ExtractDir);
   TUtils.LogInfo('  Project root: ' + ProjectRoot);
 
-  PasBuildExe := TUtils.GetSelfExePath;
+  PasBuildExe := TUtils.GetSelfExePath();
 
   // Forward the resolved compiler so the subprocess installs under the
   // same target quadruplet this process will look the artifact up with
   CompilerExe := '';
-  if Assigned(TUtils.GetCompilerBackend) then
-    CompilerExe := TUtils.GetCompilerBackend.Executable;
+  if Assigned(TUtils.GetCompilerBackend()) then
+    CompilerExe := TUtils.GetCompilerBackend().Executable;
 
   // Extend the cross-process resolve stack so the subprocess can detect
   // dependency cycles that span package boundaries (A needs B needs A
   // would otherwise fork subprocesses without bound)
-  SubEnv := TStringList.Create;
+  SubEnv := TStringList.Create();
   try
     SubEnv.Add('PASBUILD_RESOLVE_STACK=' + TUtils.AppendToResolveStack(
       GetEnvironmentVariable('PASBUILD_RESOLVE_STACK'),
@@ -380,7 +330,7 @@ begin
     if FVerbose then
       TUtils.LogInfo('  Install output: ' + Output);
   finally
-    SubEnv.Free;
+    SubEnv.Free();
   end;
 
   TUtils.LogInfo('  Cleaning up build directory...');

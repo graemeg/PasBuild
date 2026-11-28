@@ -8,6 +8,12 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 BLAISE=${BLAISE:-$HOME/devel/blaise/.claude/worktrees/stdlib-for-pasbuild/compiler/target/blaise}
+# What process-resources writes: the version and build date PasBuild.CLI
+# embeds.
+mkdir -p target
+VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' project.xml | head -1)
+printf '%s' "$VERSION" > target/version.inc
+date +%Y-%m-%d | tr -d '\n' > target/build-date.inc
 if [ "${1:-}" = "--fix" ]; then
   shift
   python3 -I extras/blaise-port/fpc2blaise.py fixcalls "$BLAISE" src/test/pascal/TestRunner.pas \

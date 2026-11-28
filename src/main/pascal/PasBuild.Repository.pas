@@ -10,12 +10,10 @@
 
 unit PasBuild.Repository;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, StrUtils, DOM, XMLRead, XMLWrite;
+  Classes, SysUtils, StrUtils, Generics.Collections, IO.Files, Xml.Types, Xml.Reader;
 
 type
   { Dependency information stored in metadata }
@@ -58,7 +56,7 @@ type
     constructor Create(const ARepositoryRoot: string); overload;
 
     { Default repository root directory }
-    class function GetDefaultRoot: string;
+    static function GetDefaultRoot: string;
 
     property RepositoryRoot: string read FRepositoryRoot;
 
@@ -79,9 +77,9 @@ type
 
     { Artifact installation }
     procedure CopyUnitFiles(const ASourceUnitsDir, AName, AVersion, ATargetId: string);
-    function CountFiles(const ADirectory, APattern: string): Integer;
+    function CountFiles(const ADirectory, APattern: string): Int;
     { As CountFiles, including subdirectories. }
-    function CountFilesRecursive(const ADirectory, APattern: string): Integer;
+    function CountFilesRecursive(const ADirectory, APattern: string): Int;
     { Replace the artifact's source tree with a copy of ASourceDir: every
       file in every subdirectory (units, include files and files the units
       embed), so files removed since a previous install do not linger. }
@@ -98,19 +96,19 @@ implementation
 
 constructor TLocalRepository.Create;
 begin
-  inherited Create;
-  FRepositoryRoot := GetDefaultRoot;
+  inherited Create();
+  FRepositoryRoot := GetDefaultRoot();
 end;
 
 constructor TLocalRepository.Create(const ARepositoryRoot: string);
 begin
-  inherited Create;
+  inherited Create();
   FRepositoryRoot := ARepositoryRoot;
 end;
 
-class function TLocalRepository.GetDefaultRoot: string;
+static function TLocalRepository.GetDefaultRoot: string;
 begin
-  Result := IncludeTrailingPathDelimiter(GetUserDir) +
+  Result := GetUserDir() +
             '.pasbuild' + DirectorySeparator + 'repository';
 end;
 
@@ -146,12 +144,37 @@ begin
   Result := DirectoryExists(ArtifactDir) and FileExists(MetadataFile);
 end;
 
+{ The names in ADir of its sub-folders (AFolders) or of its other entries,
+  sorted; links count as what they point to.  Empty when ADir cannot be
+  read. }
+function ListNamesIn(const ADir: string; AFolders: Boolean): TStringList;
+var
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
+  Kind: TFileKind;
+begin
+  Result := TStringList.Create();
+  try
+    Entries := ListDirectory(ADir);
+  except
+    Exit;
+  end;
+  for E in Entries do
+  begin
+    Kind := E.Kind;
+    if Kind = fkSymlink then
+      Kind := GetFileKind(IncludeTrailingPathDelimiter(ADir) + E.Name, True);
+    if (Kind = fkDirectory) = AFolders then
+      Result.Add(E.Name);
+  end;
+end;
+
 function TLocalRepository.GetAvailableTargets(const AName, AVersion: string): TStringList;
 var
-  SearchRec: TSearchRec;
   VersionDir: string;
+  Names: TStringList;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Sorted := True;
 
   VersionDir := FRepositoryRoot + DirectorySeparator +
@@ -160,18 +183,8 @@ begin
   if not DirectoryExists(VersionDir) then
     Exit;
 
-  if FindFirst(IncludeTrailingPathDelimiter(VersionDir) + '*', faDirectory, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') and
-           ((SearchRec.Attr and faDirectory) = faDirectory) then
-          Result.Add(SearchRec.Name);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
+  Names := ListNamesIn(VersionDir, True);
+  Result.AddStrings(Names);
 end;
 
 procedure TLocalRepository.EnsureDirectoryStructure(const AName, AVersion, ATargetId: string);
@@ -185,116 +198,64 @@ end;
 
 procedure TLocalRepository.CopyUnitFiles(const ASourceUnitsDir, AName, AVersion, ATargetId: string);
 var
-  SearchRec: TSearchRec;
-  SourcePath, DestPath, DestDir: string;
-  SourceStream, DestStream: TFileStream;
+  Names: TStringList;
+  DestDir, Name: string;
+  I: Int;
 begin
   if not DirectoryExists(ASourceUnitsDir) then
     raise Exception.CreateFmt('Source units directory not found: %s', [ASourceUnitsDir]);
 
   DestDir := GetUnitsPath(AName, AVersion, ATargetId);
 
-  if FindFirst(IncludeTrailingPathDelimiter(ASourceUnitsDir) + '*', faAnyFile, SearchRec) = 0 then
+  // Copy .ppu and .o files
+  Names := ListNamesIn(ASourceUnitsDir, False);
+  for I := 0 to Names.Count - 1 do
   begin
-    try
-      repeat
-        if (SearchRec.Attr and faDirectory) = 0 then
-        begin
-          // Copy .ppu and .o files
-          if AnsiEndsText('.ppu', SearchRec.Name) or
-             AnsiEndsText('.o', SearchRec.Name) then
-          begin
-            SourcePath := IncludeTrailingPathDelimiter(ASourceUnitsDir) + SearchRec.Name;
-            DestPath := IncludeTrailingPathDelimiter(DestDir) + SearchRec.Name;
-
-            SourceStream := TFileStream.Create(SourcePath, fmOpenRead or fmShareDenyNone);
-            try
-              DestStream := TFileStream.Create(DestPath, fmCreate);
-              try
-                DestStream.CopyFrom(SourceStream, SourceStream.Size);
-              finally
-                DestStream.Free;
-              end;
-            finally
-              SourceStream.Free;
-            end;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+    Name := Names[I];
+    if EndsText('.ppu', Name) or EndsText('.o', Name) then
+      CopyFile(IncludeTrailingPathDelimiter(ASourceUnitsDir) + Name,
+        IncludeTrailingPathDelimiter(DestDir) + Name, True);
   end;
 end;
 
+{ Remove ADir and everything below it, if it is there. }
 procedure RemoveTree(const ADir: string);
-var
-  SearchRec: TSearchRec;
-  Path: string;
 begin
   if not DirectoryExists(ADir) then
     Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
-        Path := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-        if (SearchRec.Attr and faDirectory) = faDirectory then
-          RemoveTree(Path)
-        else if not DeleteFile(Path) then
-          raise Exception.CreateFmt('Failed to delete %s', [Path]);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  if not RemoveDir(ADir) then
-    raise Exception.CreateFmt('Failed to remove directory %s', [ADir]);
-end;
-
-procedure CopyFile(const ASource, ADest: string);
-var
-  SourceStream, DestStream: TFileStream;
-begin
-  SourceStream := TFileStream.Create(ASource, fmOpenRead or fmShareDenyNone);
   try
-    DestStream := TFileStream.Create(ADest, fmCreate);
-    try
-      DestStream.CopyFrom(SourceStream, SourceStream.Size);
-    finally
-      DestStream.Free;
-    end;
-  finally
-    SourceStream.Free;
+    DeleteTree(ADir);
+  except
+    on E: Exception do
+      raise Exception.CreateFmt('Failed to remove directory %s: %s', [ADir, E.Message]);
   end;
 end;
 
-procedure CopyTree(const ASourceDir, ADestDir: string);
+{ Copy the tree ASourceDir to ADestDir, leaving out hidden entries (names
+  starting with '.', such as .git or .DS_Store). }
+procedure CopySourceFiles(const ASourceDir, ADestDir: string);
 var
-  SearchRec: TSearchRec;
+  Entries: TList<TDirEntry>;
+  E: TDirEntry;
   Source, Dest: string;
+  Kind: TFileKind;
 begin
   if not ForceDirectories(ADestDir) then
     raise Exception.CreateFmt('Failed to create directory %s', [ADestDir]);
-  if FindFirst(IncludeTrailingPathDelimiter(ASourceDir) + '*', faAnyFile, SearchRec) = 0 then
+  Entries := ListDirectory(ASourceDir);
+  for E in Entries do
   begin
-    try
-      repeat
-        { Skip . and .., and hidden entries such as .git or .DS_Store }
-        if (SearchRec.Name = '') or (SearchRec.Name[1] = '.') then
-          Continue;
-        Source := IncludeTrailingPathDelimiter(ASourceDir) + SearchRec.Name;
-        Dest := IncludeTrailingPathDelimiter(ADestDir) + SearchRec.Name;
-        if (SearchRec.Attr and faDirectory) = faDirectory then
-          CopyTree(Source, Dest)
-        else
-          CopyFile(Source, Dest);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+    if (E.Name = '') or StartsStr('.', E.Name) then
+      Continue;
+    Source := IncludeTrailingPathDelimiter(ASourceDir) + E.Name;
+    Dest := IncludeTrailingPathDelimiter(ADestDir) + E.Name;
+    Kind := E.Kind;
+    if Kind = fkSymlink then
+      Kind := GetFileKind(Source, True);
+    if Kind = fkDirectory then
+      CopySourceFiles(Source, Dest)
+    else
+      CopyFile(Source, Dest, True);
   end;
 end;
 
@@ -306,221 +267,127 @@ begin
     raise Exception.CreateFmt('Source directory not found: %s', [ASourceDir]);
   DestDir := GetSourcesPath(AName, AVersion, ATargetId);
   RemoveTree(DestDir);
-  CopyTree(ASourceDir, DestDir);
+  CopySourceFiles(ASourceDir, DestDir);
 end;
 
-function TLocalRepository.CountFilesRecursive(const ADirectory, APattern: string): Integer;
+function TLocalRepository.CountFilesRecursive(const ADirectory, APattern: string): Int;
 var
-  SearchRec: TSearchRec;
+  Names: TStringList;
+  I: Int;
 begin
   Result := CountFiles(ADirectory, APattern);
   if not DirectoryExists(ADirectory) then
     Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADirectory) + '*', faDirectory, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '') and (SearchRec.Name[1] <> '.') and
-           ((SearchRec.Attr and faDirectory) = faDirectory) then
-          Inc(Result, CountFilesRecursive(
-            IncludeTrailingPathDelimiter(ADirectory) + SearchRec.Name, APattern));
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
+  Names := ListNamesIn(ADirectory, True);
+  for I := 0 to Names.Count - 1 do
+    if not StartsStr('.', Names[I]) then
+      Result := Result + CountFilesRecursive(
+        IncludeTrailingPathDelimiter(ADirectory) + Names[I], APattern);
 end;
 
-function TLocalRepository.CountFiles(const ADirectory, APattern: string): Integer;
+function TLocalRepository.CountFiles(const ADirectory, APattern: string): Int;
 var
-  SearchRec: TSearchRec;
+  Names: TStringList;
+  I: Int;
 begin
   Result := 0;
   if not DirectoryExists(ADirectory) then
     Exit;
-
-  if FindFirst(IncludeTrailingPathDelimiter(ADirectory) + APattern, faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Attr and faDirectory) = 0 then
-          Inc(Result);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
+  Names := ListNamesIn(ADirectory, False);
+  for I := 0 to Names.Count - 1 do
+    if MatchGlob(Names[I], APattern) then
+      Result := Result + 1;
 end;
 
 procedure TLocalRepository.WriteMetadata(const AName, AVersion, ATargetId: string;
   AMetadata: TArtifactMetadata);
 var
   Doc: TXMLDocument;
-  RootNode, BuildNode, DepsNode, DepNode, ElemNode: TDOMNode;
-  I: Integer;
-  MetadataPath: string;
+  Root, Build, Deps, Dep: TXMLElement;
+  I: Int;
 begin
-  MetadataPath := GetMetadataPath(AName, AVersion, ATargetId);
+  Doc := TXMLDocument.Create();
+  Root := TXMLElement.Create('artifact');
+  Doc.Root := Root;
 
-  Doc := TXMLDocument.Create;
-  try
-    // Create root <artifact> element
-    RootNode := Doc.CreateElement('artifact');
-    Doc.AppendChild(RootNode);
+  // Identity
+  Root.AddElement('name', AMetadata.Name);
+  Root.AddElement('version', AMetadata.Version);
+  Root.AddElement('packaging', AMetadata.Packaging);
 
-    // Add identity elements
-    ElemNode := Doc.CreateElement('name');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Name));
-    RootNode.AppendChild(ElemNode);
+  // <build> section
+  Build := Root.AddElement('build');
+  Build.AddElement('compiler', AMetadata.Compiler);
+  Build.AddElement('compilerVersion', AMetadata.CompilerVersion);
+  Build.AddElement('targetCPU', AMetadata.TargetCPU);
+  Build.AddElement('targetOS', AMetadata.TargetOS);
+  Build.AddElement('timestamp', AMetadata.Timestamp);
 
-    ElemNode := Doc.CreateElement('version');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Version));
-    RootNode.AppendChild(ElemNode);
-
-    ElemNode := Doc.CreateElement('packaging');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Packaging));
-    RootNode.AppendChild(ElemNode);
-
-    // Add <build> section
-    BuildNode := Doc.CreateElement('build');
-    RootNode.AppendChild(BuildNode);
-
-    ElemNode := Doc.CreateElement('compiler');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Compiler));
-    BuildNode.AppendChild(ElemNode);
-
-    ElemNode := Doc.CreateElement('compilerVersion');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.CompilerVersion));
-    BuildNode.AppendChild(ElemNode);
-
-    ElemNode := Doc.CreateElement('targetCPU');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.TargetCPU));
-    BuildNode.AppendChild(ElemNode);
-
-    ElemNode := Doc.CreateElement('targetOS');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.TargetOS));
-    BuildNode.AppendChild(ElemNode);
-
-    ElemNode := Doc.CreateElement('timestamp');
-    ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Timestamp));
-    BuildNode.AppendChild(ElemNode);
-
-    // Add <dependencies> section
-    DepsNode := Doc.CreateElement('dependencies');
-    RootNode.AppendChild(DepsNode);
-
-    for I := 0 to Length(AMetadata.Dependencies) - 1 do
-    begin
-      DepNode := Doc.CreateElement('dependency');
-      DepsNode.AppendChild(DepNode);
-
-      ElemNode := Doc.CreateElement('name');
-      ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Dependencies[I].Name));
-      DepNode.AppendChild(ElemNode);
-
-      ElemNode := Doc.CreateElement('version');
-      ElemNode.AppendChild(Doc.CreateTextNode(AMetadata.Dependencies[I].Version));
-      DepNode.AppendChild(ElemNode);
-    end;
-
-    // Write to file
-    WriteXMLFile(Doc, MetadataPath);
-  finally
-    Doc.Free;
+  // <dependencies> section
+  Deps := Root.AddElement('dependencies');
+  for I := 0 to Length(AMetadata.Dependencies) - 1 do
+  begin
+    Dep := Deps.AddElement('dependency');
+    Dep.AddElement('name', AMetadata.Dependencies[I].Name);
+    Dep.AddElement('version', AMetadata.Dependencies[I].Version);
   end;
+
+  WriteFile(GetMetadataPath(AName, AVersion, ATargetId), Doc.FormatXML() + LineEnding);
 end;
 
 function TLocalRepository.ReadMetadata(const AName, AVersion, ATargetId: string): TArtifactMetadata;
 var
   Doc: TXMLDocument;
-  RootNode, BuildNode, DepsNode, DepNode, ChildNode: TDOMNode;
+  Root, Build, Deps: TXMLElement;
+  DepList: TList<TXMLElement>;
   MetadataPath: string;
-  DepCount, I: Integer;
-
-  function GetChildText(AParent: TDOMNode; const ATagName: string): string;
-  var
-    Node: TDOMNode;
-  begin
-    Result := '';
-    if AParent = nil then
-      Exit;
-    Node := AParent.FindNode(ATagName);
-    if (Node <> nil) and (Node.FirstChild <> nil) then
-      Result := string(Node.FirstChild.NodeValue);
-  end;
-
+  Deps2: TMetadataDependencyArray;
+  I: Int;
 begin
   MetadataPath := GetMetadataPath(AName, AVersion, ATargetId);
 
   if not FileExists(MetadataPath) then
     raise Exception.CreateFmt('Metadata file not found: %s', [MetadataPath]);
 
-  Result := TArtifactMetadata.Create;
-  // ReadXMLFile's first parameter is 'out' - pre-creating a document here
-  // would leak it on every call
-  Doc := nil;
-  try
-    ReadXMLFile(Doc, MetadataPath);
-    RootNode := Doc.DocumentElement;
+  Result := TArtifactMetadata.Create();
+  Doc := GetXML(ReadFile(MetadataPath));
+  Root := Doc.Root;
 
-    Result.Name := GetChildText(RootNode, 'name');
-    Result.Version := GetChildText(RootNode, 'version');
-    Result.Packaging := GetChildText(RootNode, 'packaging');
+  Result.Name := Root.ChildText('name');
+  Result.Version := Root.ChildText('version');
+  Result.Packaging := Root.ChildText('packaging');
 
-    // Parse <build> section
-    BuildNode := RootNode.FindNode('build');
-    if BuildNode <> nil then
+  // <build> section
+  Build := Root.Find('build');
+  if Build <> nil then
+  begin
+    Result.Compiler := Build.ChildText('compiler');
+    Result.CompilerVersion := Build.ChildText('compilerVersion');
+    // Backwards compat: old metadata used <fpcVersion> without <compiler>
+    if (Result.CompilerVersion = '') and (Result.Compiler = '') then
     begin
-      Result.Compiler := GetChildText(BuildNode, 'compiler');
-      Result.CompilerVersion := GetChildText(BuildNode, 'compilerVersion');
-      // Backwards compat: old metadata used <fpcVersion> without <compiler>
-      if (Result.CompilerVersion = '') and (Result.Compiler = '') then
-      begin
-        Result.CompilerVersion := GetChildText(BuildNode, 'fpcVersion');
-        if Result.CompilerVersion <> '' then
-          Result.Compiler := 'fpc';
-      end;
-      Result.TargetCPU := GetChildText(BuildNode, 'targetCPU');
-      Result.TargetOS := GetChildText(BuildNode, 'targetOS');
-      Result.Timestamp := GetChildText(BuildNode, 'timestamp');
+      Result.CompilerVersion := Build.ChildText('fpcVersion');
+      if Result.CompilerVersion <> '' then
+        Result.Compiler := 'fpc';
     end;
-
-    // Parse <dependencies> section
-    DepsNode := RootNode.FindNode('dependencies');
-    if DepsNode <> nil then
-    begin
-      // Count dependency elements
-      DepCount := 0;
-      ChildNode := DepsNode.FirstChild;
-      while ChildNode <> nil do
-      begin
-        if ChildNode.NodeName = 'dependency' then
-          Inc(DepCount);
-        ChildNode := ChildNode.NextSibling;
-      end;
-
-      SetLength(Result.FDependencies, DepCount);
-
-      // Parse each dependency
-      I := 0;
-      ChildNode := DepsNode.FirstChild;
-      while ChildNode <> nil do
-      begin
-        if ChildNode.NodeName = 'dependency' then
-        begin
-          Result.FDependencies[I].Name := GetChildText(ChildNode, 'name');
-          Result.FDependencies[I].Version := GetChildText(ChildNode, 'version');
-          Inc(I);
-        end;
-        ChildNode := ChildNode.NextSibling;
-      end;
-    end;
-  except
-    Doc.Free;
-    Result.Free;
-    raise;
+    Result.TargetCPU := Build.ChildText('targetCPU');
+    Result.TargetOS := Build.ChildText('targetOS');
+    Result.Timestamp := Build.ChildText('timestamp');
   end;
-  Doc.Free;
+
+  // <dependencies> section
+  Deps := Root.Find('dependencies');
+  if Deps <> nil then
+  begin
+    DepList := Deps.Elements('dependency');
+    SetLength(Deps2, DepList.Count);
+    for I := 0 to DepList.Count - 1 do
+    begin
+      Deps2[I].Name := DepList[I].ChildText('name');
+      Deps2[I].Version := DepList[I].ChildText('version');
+    end;
+    Result.Dependencies := Deps2;
+  end;
 end;
 
 end.

@@ -10,8 +10,6 @@
 
 unit PasBuild.Plugin;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
@@ -34,16 +32,16 @@ type
     { Search for a plugin executable named pasbuild-<AGoalName>.
       Search order: <project-dir>/plugins/ -> ~/.pasbuild/plugins/ -> PATH.
       Returns full path or empty string if not found. }
-    class function DiscoverPlugin(const AGoalName: string): string;
+    static function DiscoverPlugin(const AGoalName: string): string;
 
     { Scan all plugin locations and return deduplicated list of goal names. }
-    class function DiscoverAllPlugins: TStringList;
+    static function DiscoverAllPlugins: TStringList;
 
     { Run <AExecutablePath> --pasbuild-phase and parse the response. }
-    class function QueryPluginPhase(const AExecutablePath: string): TPluginPhaseInfo;
+    static function QueryPluginPhase(const AExecutablePath: string): TPluginPhaseInfo;
   private
-    class procedure ScanDirectory(const ADir: string; AList: TStringList);
-    class function FindExecutable(const ADir, AName: string): string;
+    static procedure ScanDirectory(const ADir: string; AList: TStringList);
+    static function FindExecutable(const ADir, AName: string): string;
   end;
 
   { Command wrapper for external plugin execution }
@@ -59,14 +57,14 @@ type
     constructor Create(AConfig: TProjectConfig; AProfileIds: TStringList;
       const AExecutablePath, AGoalName: string; AAfterGoal: TBuildGoal;
       ARegistry: TModuleRegistry = nil);
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
   end;
 
 implementation
 
 uses
-  Process,
+
   PasBuild.Utils,
   PasBuild.Command.Clean,
   PasBuild.Command.ProcessResources,
@@ -83,7 +81,7 @@ const
 
 { TPluginDiscovery }
 
-class function TPluginDiscovery.FindExecutable(const ADir, AName: string): string;
+static function TPluginDiscovery.FindExecutable(const ADir, AName: string): string;
 var
   FullPath: string;
 begin
@@ -92,7 +90,7 @@ begin
     Exit;
 
   // Check with platform suffix (.exe on Windows)
-  FullPath := IncludeTrailingPathDelimiter(ADir) + AName + TUtils.GetPlatformExecutableSuffix;
+  FullPath := IncludeTrailingPathDelimiter(ADir) + AName + TUtils.GetPlatformExecutableSuffix();
   if FileExists(FullPath) then
   begin
     Result := FullPath;
@@ -107,7 +105,7 @@ begin
   {$ENDIF}
 end;
 
-class function TPluginDiscovery.DiscoverPlugin(const AGoalName: string): string;
+static function TPluginDiscovery.DiscoverPlugin(const AGoalName: string): string;
 var
   ExeName: string;
   UserPluginDir: string;
@@ -115,78 +113,60 @@ begin
   ExeName := PluginPrefix + AGoalName;
 
   // 1. Project-local plugins directory
-  Result := FindExecutable(GetCurrentDir + DirectorySeparator + 'plugins', ExeName);
+  Result := FindExecutable(TUtils.CurrentDir() + DirectorySeparator + 'plugins', ExeName);
   if Result <> '' then
     Exit;
 
   // 2. User-global plugins directory
-  UserPluginDir := IncludeTrailingPathDelimiter(GetUserDir) + '.pasbuild'
+  UserPluginDir := GetUserDir() + '.pasbuild'
     + DirectorySeparator + 'plugins';
   Result := FindExecutable(UserPluginDir, ExeName);
   if Result <> '' then
     Exit;
 
   // 3. Search PATH
-  {$IFDEF UNIX}
-  Result := ExeSearch(ExeName);
-  {$ELSE}
-  Result := ExeSearch(ExeName + TUtils.GetPlatformExecutableSuffix);
-  {$ENDIF}
+  Result := TUtils.SearchPath(ExeName, GetEnvironmentVariable('PATH'));
 end;
 
-class procedure TPluginDiscovery.ScanDirectory(const ADir: string; AList: TStringList);
+static procedure TPluginDiscovery.ScanDirectory(const ADir: string; AList: TStringList);
 var
-  SearchRec: TSearchRec;
-  Name: string;
-  PrefixLen: Integer;
-  {$IFDEF WINDOWS}
-  SuffixLen: Integer;
-  {$ENDIF}
+  Names: TStringList;
+  Name, Suffix: string;
+  I: Int;
 begin
   if not DirectoryExists(ADir) then
     Exit;
 
-  PrefixLen := Length(PluginPrefix);
-  {$IFDEF WINDOWS}
-  SuffixLen := Length(TUtils.GetPlatformExecutableSuffix);
-  {$ENDIF}
-
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + PluginPrefix + '*',
-    faAnyFile and not faDirectory, SearchRec) = 0 then
+  Suffix := TUtils.GetPlatformExecutableSuffix();
+  Names := TUtils.ListNames(ADir, False);
+  for I := 0 to Names.Count - 1 do
   begin
-    try
-      repeat
-        Name := SearchRec.Name;
-        // Strip the pasbuild- prefix
-        Delete(Name, 1, PrefixLen);
-        {$IFDEF WINDOWS}
-        // Strip .exe suffix on Windows
-        if (SuffixLen > 0) and (Length(Name) > SuffixLen) and
-           (CompareText(RightStr(Name, SuffixLen), TUtils.GetPlatformExecutableSuffix) = 0) then
-          Delete(Name, Length(Name) - SuffixLen + 1, SuffixLen);
-        {$ENDIF}
-        if Name <> '' then
-          AList.Add(Name);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
+    Name := Names[I];
+    if not StartsStr(PluginPrefix, Name) then
+      Continue;
+    // Strip the pasbuild- prefix
+    Name := Copy(Name, Length(PluginPrefix), Length(Name) - Length(PluginPrefix));
+    // Strip the .exe suffix on Windows
+    if (Suffix <> '') and (Length(Name) > Length(Suffix)) and EndsText(Suffix, Name) then
+      Name := Copy(Name, 0, Length(Name) - Length(Suffix));
+    if Name <> '' then
+      AList.Add(Name);
   end;
 end;
 
-class function TPluginDiscovery.DiscoverAllPlugins: TStringList;
+static function TPluginDiscovery.DiscoverAllPlugins: TStringList;
 var
   UserPluginDir: string;
 begin
-  Result := TStringList.Create;
+  Result := TStringList.Create();
   Result.Duplicates := dupIgnore;
   Result.Sorted := True;
 
   // Scan project-local plugins
-  ScanDirectory(GetCurrentDir + DirectorySeparator + 'plugins', Result);
+  ScanDirectory(TUtils.CurrentDir() + DirectorySeparator + 'plugins', Result);
 
   // Scan user-global plugins
-  UserPluginDir := IncludeTrailingPathDelimiter(GetUserDir) + '.pasbuild'
+  UserPluginDir := GetUserDir() + '.pasbuild'
     + DirectorySeparator + 'plugins';
   ScanDirectory(UserPluginDir, Result);
 
@@ -194,10 +174,10 @@ begin
   // PATH plugins are discoverable by name but not listed in --help.
 end;
 
-class function TPluginDiscovery.QueryPluginPhase(const AExecutablePath: string): TPluginPhaseInfo;
+static function TPluginDiscovery.QueryPluginPhase(const AExecutablePath: string): TPluginPhaseInfo;
 var
   Output: string;
-  ExitCode: Integer;
+  ExitCode: Int;
   PhaseLine: string;
 begin
   Result.Valid := False;
@@ -221,7 +201,7 @@ begin
   end;
 
   // Handle "after:<goal>" format
-  if Pos('after:', LowerCase(PhaseLine)) = 1 then
+  if Pos('after:', LowerCase(PhaseLine)) = 0 then
     Delete(PhaseLine, 1, Length('after:'));
 
   // Parse the goal name
@@ -251,7 +231,7 @@ function TPluginCommand.GetDependencies: TBuildCommandList;
 var
   Dep: TBuildCommand;
 begin
-  Result := TBuildCommandList.Create(False);
+  Result := TBuildCommandList.Create();
   try
     Dep := nil;
     case FAfterGoal of
@@ -300,18 +280,17 @@ begin
     if Dep <> nil then
       Result.Add(Dep);
   except
-    Result.Free;
+    Result.Free();
     raise;
   end;
 end;
 
-function TPluginCommand.Execute: Integer;
+function TPluginCommand.Execute: Int;
 var
-  AProcess: TProcess;
   ProfileStr: string;
-  Buffer: array[0..4095] of Char;
-  BytesRead: Integer;
-  I: Integer;
+  Args: TList<string>;
+  Env: TStringList;
+  I: Int;
 begin
   TUtils.LogInfo('Executing plugin: ' + FGoalName);
 
@@ -324,53 +303,32 @@ begin
     ProfileStr := ProfileStr + ProfileIds[I];
   end;
 
-  AProcess := TProcess.Create(nil);
+  Args := TList<string>.Create();
+  Args.Add(TUtils.CurrentDir());
+
+  // The inherited environment plus the plugin's variables
+  Env := TStringList.Create();
+  Env.Add('PASBUILD_PROJECT_DIR=' + TUtils.CurrentDir());
+  Env.Add('PASBUILD_PROJECT_FILE=project.xml');
+  Env.Add('PASBUILD_PROFILES=' + ProfileStr);
+  if Verbose then
+    Env.Add('PASBUILD_VERBOSE=1')
+  else
+    Env.Add('PASBUILD_VERBOSE=0');
+
   try
-    AProcess.Executable := FExecutablePath;
-    AProcess.Parameters.Add(GetCurrentDir);
-
-    // Inherit parent environment then add plugin-specific vars.
-    // TProcess only inherits the environment when Environment.Count = 0,
-    // so we must copy it explicitly before adding our own variables.
-    for I := 1 to GetEnvironmentVariableCount do
-      AProcess.Environment.Add(GetEnvironmentString(I));
-    AProcess.Environment.Add('PASBUILD_PROJECT_DIR=' + GetCurrentDir);
-    AProcess.Environment.Add('PASBUILD_PROJECT_FILE=project.xml');
-    AProcess.Environment.Add('PASBUILD_PROFILES=' + ProfileStr);
-    if Verbose then
-      AProcess.Environment.Add('PASBUILD_VERBOSE=1')
-    else
-      AProcess.Environment.Add('PASBUILD_VERBOSE=0');
-
-    AProcess.Options := [poUsePipes, poStderrToOutPut];
-
-    try
-      AProcess.Execute;
-
-      // Stream plugin output to console
-      repeat
-        BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer));
-        if BytesRead > 0 then
-          System.Write(Copy(Buffer, 1, BytesRead));
-      until (BytesRead = 0) and not AProcess.Running;
-
-      // Read any remaining output
-      repeat
-        BytesRead := AProcess.Output.Read(Buffer, SizeOf(Buffer));
-        if BytesRead > 0 then
-          System.Write(Copy(Buffer, 1, BytesRead));
-      until BytesRead = 0;
-
-      Result := TUtils.ProcessExitCode(AProcess);
-    except
-      on E: Exception do
+    // Stream plugin output to the console
+    Result := TUtils.RunProcess(FExecutablePath, Args, '', Env,
+      procedure(const AChunk: string)
       begin
-        TUtils.LogError('Failed to execute plugin: ' + E.Message);
-        Result := 1;
-      end;
+        Write(AChunk);
+      end);
+  except
+    on E: Exception do
+    begin
+      TUtils.LogError('Failed to execute plugin: ' + E.Message);
+      Result := 1;
     end;
-  finally
-    AProcess.Free;
   end;
 
   if Result = 0 then

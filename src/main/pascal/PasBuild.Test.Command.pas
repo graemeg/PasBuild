@@ -10,8 +10,6 @@
 
 program PasBuild.Test.Command;
 
-{$mode objfpc}{$H+}
-
 uses
   SysUtils,
   PasBuild.Types,
@@ -29,7 +27,7 @@ type
     function GetName: string; override;
   public
     constructor Create(AConfig: TProjectConfig; AProfileIds: TStringList; const AName: string);
-    function Execute: Integer; override;
+    function Execute: Int; override;
   end;
 
 constructor TMockCommand.Create(AConfig: TProjectConfig; AProfileIds: TStringList; const AName: string);
@@ -43,7 +41,7 @@ begin
   Result := FCommandName;
 end;
 
-function TMockCommand.Execute: Integer;
+function TMockCommand.Execute: Int;
 begin
   TUtils.LogInfo('Executing mock command: ' + FCommandName);
   Result := 0;
@@ -54,7 +52,7 @@ var
   Executor: TCommandExecutor;
   Clean1, Clean2: TCleanCommand;
   Mock1: TMockCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 
 begin
   WriteLn('=== Testing Command Pattern ===');
@@ -63,7 +61,7 @@ begin
   try
     Config := TConfigLoader.LoadProjectXML('project.xml');
     try
-      Executor := TCommandExecutor.Create;
+      Executor := TCommandExecutor.Create();
       try
         WriteLn('[Test 1: Execute same command twice - should skip second time]');
         Clean1 := TCleanCommand.Create(Config, nil);
@@ -74,8 +72,8 @@ begin
           ExitCode := Executor.Execute(Clean2);  // Should be skipped
           WriteLn;
         finally
-          Clean1.Free;
-          Clean2.Free;
+          Clean1.Free();
+          Clean2.Free();
         end;
 
         WriteLn('[Test 2: Execute mock command]');
@@ -83,7 +81,7 @@ begin
         try
           ExitCode := Executor.Execute(Mock1);
         finally
-          Mock1.Free;
+          Mock1.Free();
         end;
 
         WriteLn;
@@ -93,10 +91,10 @@ begin
           WriteLn('[FAILURE] Command pattern tests failed');
 
       finally
-        Executor.Free;
+        Executor.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
 
   except

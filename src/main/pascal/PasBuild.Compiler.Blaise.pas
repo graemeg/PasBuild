@@ -10,11 +10,10 @@
 
 unit PasBuild.Compiler.Blaise;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  StrUtils,
   PasBuild.Compiler.Backend;
 
 type
@@ -23,7 +22,7 @@ type
     { The version in 'blaise --help''s first line ("Blaise Compiler
       v0.16.0-SNAPSHOT" -> '0.16.0-SNAPSHOT').  It names repository
       artifacts, so a line without a version comes back without spaces. }
-    class function VersionFromBanner(const ALine: string): string;
+    static function VersionFromBanner(const ALine: string): string;
     function Name: string; override;
     function GetVersion: string; override;
     function GetTargetCPU: string; override;
@@ -54,7 +53,7 @@ function TBlaiseBackend.GetVersion: string;
 var
   Output: string;
   Lines: TStringList;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
   { 'blaise --help' prints "Blaise Compiler vX.Y.Z" on the first line. }
   ExitCode := TUtils.ExecuteProcessWithCapture(Executable + ' --help', Output);
@@ -63,7 +62,7 @@ begin
     Result := '';
     Exit;
   end;
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.Text := Output;
     if Lines.Count > 0 then
@@ -71,28 +70,28 @@ begin
     else
       Result := 'unknown';
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
-class function TBlaiseBackend.VersionFromBanner(const ALine: string): string;
+static function TBlaiseBackend.VersionFromBanner(const ALine: string): string;
 var
   S: string;
-  P, E: Integer;
+  P, E: Int;
 begin
   S := Trim(ALine);
   { The version follows ' v' and runs to the next space. }
   P := Pos(' v', S);
-  if (P > 0) and (P + 2 <= Length(S)) and (S[P + 2] in ['0'..'9']) then
+  if (P >= 0) and (P + 2 < Length(S)) and (S[P + 2] >= Ord('0')) and (S[P + 2] <= Ord('9')) then
   begin
-    S := Copy(S, P + 2, Length(S));
+    S := Copy(S, P + 2, Length(S) - P - 2);
     E := Pos(' ', S);
-    if E > 0 then
-      S := Copy(S, 1, E - 1);
+    if E >= 0 then
+      S := Copy(S, 0, E);
     Result := S;
   end
   else
-    Result := StringReplace(S, ' ', '-', [rfReplaceAll]);
+    Result := ReplaceAll(S, ' ', '-');
 end;
 
 { Blaise compiles for the machine it runs on (PasBuild passes no
@@ -100,12 +99,12 @@ end;
   as the FPC backend reports them. }
 function TBlaiseBackend.GetTargetCPU: string;
 begin
-  Result := LowerCase({$I %FPCTARGETCPU%});
+  Result := HostTargetCPU();
 end;
 
 function TBlaiseBackend.GetTargetOS: string;
 begin
-  Result := LowerCase({$I %FPCTARGETOS%});
+  Result := HostTargetOS();
 end;
 
 function TBlaiseBackend.BaseCommand: string;
@@ -157,7 +156,7 @@ begin
     project.xml <compilerOptions> can steer the Blaise compiler.
     Single-dash options are FPC-specific (debug/release profiles) and
     stay swallowed — Blaise does not understand them. }
-  if Copy(AOption, 1, 2) = '--' then
+  if Copy(AOption, 0, 2) = '--' then
     Result := AOption
   else
     Result := '';

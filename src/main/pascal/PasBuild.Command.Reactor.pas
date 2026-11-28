@@ -10,11 +10,11 @@
 
 unit PasBuild.Command.Reactor;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
+  DateUtils,
+  StrUtils,
   Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Command,
@@ -27,19 +27,28 @@ uses
   PasBuild.Utils;
 
 type
+  TModuleStatus = (msSuccess, msFailure, msSkipped);
+
+  TModuleResult = record
+    Name: string;
+    Status: TModuleStatus;
+    ElapsedSecs: Float64;
+  end;
+
   { TReactorCommand - Executes a goal on all modules in build order }
   TReactorCommand = class(TBuildCommand)
   private
     FRegistry: TModuleRegistry;
     FGoalName: string;
-    FModulesBuilt: Integer;
-    FModulesFailed: Integer;
-    FModulesSkipped: Integer;
+    FModulesBuilt: Int;
+    FModulesFailed: Int;
+    FModulesSkipped: Int;
     FSelectedModule: string;  // Empty = all modules, otherwise build only this module + dependencies
-    FResults: TList;          { Per-module build results for reactor summary }
+    FResults: TList<TModuleResult>;  { Per-module build results for reactor summary }
+    procedure AddResult(const AName: string; AStatus: TModuleStatus; AElapsedSecs: Float64);
     procedure DisplayDependencyGraph;
-    procedure FilterBuildOrderForSelectedModule(var BuildOrder: TList);
-    procedure PrintReactorSummary(ATotalSecs: Double);
+    procedure FilterBuildOrderForSelectedModule(BuildOrder: TList<TModuleInfo>);
+    procedure PrintReactorSummary(ATotalSecs: Float64);
   protected
     function GetName: string; override;
   public
@@ -47,28 +56,20 @@ type
       ARegistry: TModuleRegistry; const AGoalName: string; const ASelectedModule: string = ''); reintroduce;
     destructor Destroy; override;
 
-    function Execute: Integer; override;
+    function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
 
     property Registry: TModuleRegistry read FRegistry;
     property GoalName: string read FGoalName;
-    property ModulesBuilt: Integer read FModulesBuilt;
-    property ModulesFailed: Integer read FModulesFailed;
-    property ModulesSkipped: Integer read FModulesSkipped;
+    property ModulesBuilt: Int read FModulesBuilt;
+    property ModulesFailed: Int read FModulesFailed;
+    property ModulesSkipped: Int read FModulesSkipped;
     property SelectedModule: string read FSelectedModule write FSelectedModule;
   end;
 
 implementation
 
 type
-  TModuleStatus = (msSuccess, msFailure, msSkipped);
-
-  TModuleResult = record
-    Name: string;
-    Status: TModuleStatus;
-    ElapsedSecs: Double;
-  end;
-  PModuleResult = ^TModuleResult;
 
 { TReactorCommand }
 
@@ -82,18 +83,25 @@ begin
   FModulesBuilt := 0;
   FModulesFailed := 0;
   FModulesSkipped := 0;
-  FResults := TList.Create;
+  FResults := TList<TModuleResult>.Create();
+end;
+
+procedure TReactorCommand.AddResult(const AName: string; AStatus: TModuleStatus; AElapsedSecs: Float64);
+var
+  R: TModuleResult;
+begin
+  R.Name := AName;
+  R.Status := AStatus;
+  R.ElapsedSecs := AElapsedSecs;
+  FResults.Add(R);
 end;
 
 destructor TReactorCommand.Destroy;
 var
-  I: Integer;
+  I: Int;
 begin
-  for I := 0 to FResults.Count - 1 do
-    Dispose(PModuleResult(FResults[I]));
-  FResults.Free;
   { Registry is not owned by this command - it's passed in }
-  inherited Destroy;
+  inherited Destroy();
 end;
 
 function TReactorCommand.GetName: string;
@@ -103,9 +111,9 @@ end;
 
 procedure TReactorCommand.DisplayDependencyGraph;
 var
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
-  J: Integer;
+  J: Int;
 begin
   TUtils.LogInfo('Dependency Graph:');
   TUtils.LogInfo('');
@@ -131,9 +139,9 @@ begin
   TUtils.LogInfo('');
 end;
 
-procedure TReactorCommand.FilterBuildOrderForSelectedModule(var BuildOrder: TList);
+procedure TReactorCommand.FilterBuildOrderForSelectedModule(BuildOrder: TList<TModuleInfo>);
 var
-  I: Integer;
+  I: Int;
   Names: string;
   Module: TModuleInfo;
 begin
@@ -154,22 +162,22 @@ begin
   end;
 end;
 
-function TReactorCommand.Execute: Integer;
+function TReactorCommand.Execute: Int;
 var
-  BuildOrder: TList;
-  I: Integer;
+  BuildOrder: TList<TModuleInfo>;
+  I: Int;
   Module: TModuleInfo;
-  ModuleCount: Integer;
+  ModuleCount: Int;
   ModuleConfig: TProjectConfig;
   ModuleCommand: TBuildCommand;
   ModuleExecutor: TCommandExecutor;
   DepResolver: TDependencyResolver;
   CurrentDir: string;
   OriginalDir: string;
-  OverallStartTime: TDateTime;
-  ModuleStartTime: TDateTime;
-  ElapsedSecs: Double;
-  P: PModuleResult;
+  OverallStartTime: Int64;
+  ModuleStartTime: Int64;
+  ElapsedSecs: Float64;
+  R: TModuleResult;
 begin
   Result := 0;
   FModulesBuilt := 0;
@@ -177,7 +185,7 @@ begin
   FModulesSkipped := 0;
 
   { Get build order from registry }
-  BuildOrder := FRegistry.GetBuildOrder;
+  BuildOrder := FRegistry.GetBuildOrder();
   try
     { Filter to selected module if specified }
     if FSelectedModule <> '' then
@@ -195,7 +203,7 @@ begin
     end;
 
     { Print reactor build order }
-    TUtils.LogSeparator;
+    TUtils.LogSeparator();
     if FSelectedModule <> '' then
       TUtils.LogInfo('Reactor Build Order (selected: ' + FSelectedModule + '):')
     else
@@ -206,17 +214,17 @@ begin
       Module := TModuleInfo(BuildOrder[I]);
       TUtils.LogInfo(Module.Name);
     end;
-    TUtils.LogSeparator;
+    TUtils.LogSeparator();
 
     { Display dependency graph in verbose mode }
     if FVerbose then
-      DisplayDependencyGraph;
+      DisplayDependencyGraph();
 
     { Save current directory for restoration }
-    OriginalDir := GetCurrentDir;
+    OriginalDir := TUtils.CurrentDir();
 
     { Record overall build start time }
-    OverallStartTime := Now;
+    OverallStartTime := InstantNow().ToUnixMillis();
 
     { Build each module in order }
     for I := 0 to BuildOrder.Count - 1 do
@@ -225,23 +233,19 @@ begin
 
       { Print Maven-style module header }
       TUtils.LogInfo('');
-      TUtils.LogSeparator;
+      TUtils.LogSeparator();
       TUtils.LogInfo('Building ' + Module.Name + ' [' + IntToStr(I + 1) + '/' + IntToStr(ModuleCount) + ']');
-      TUtils.LogSeparator;
+      TUtils.LogSeparator();
 
       { Record module build start time }
-      ModuleStartTime := Now;
+      ModuleStartTime := InstantNow().ToUnixMillis();
 
       { Skip aggregators (pom packaging) }
       if (Module.Config <> nil) and (Module.Config.BuildConfig.ProjectType = ptPom) then
       begin
         TUtils.LogInfo('Skipping aggregator module: ' + Module.Name);
         Inc(FModulesSkipped);
-        P := New(PModuleResult);
-        P^.Name := Module.Name;
-        P^.Status := msSkipped;
-        P^.ElapsedSecs := 0;
-        FResults.Add(P);
+        AddResult(Module.Name, msSkipped, 0);
         Continue;
       end;
 
@@ -250,11 +254,7 @@ begin
         TUtils.LogError('Module config not loaded: ' + Module.Name);
         Inc(FModulesFailed);
         Result := 1;
-        P := New(PModuleResult);
-        P^.Name := Module.Name;
-        P^.Status := msFailure;
-        P^.ElapsedSecs := 0;
-        FResults.Add(P);
+        AddResult(Module.Name, msFailure, 0);
         Continue;
       end;
 
@@ -266,11 +266,7 @@ begin
         TUtils.LogInfo('Skipping application module (only libraries are installed): ' +
                        Module.Name);
         Inc(FModulesSkipped);
-        P := New(PModuleResult);
-        P^.Name := Module.Name;
-        P^.Status := msSkipped;
-        P^.ElapsedSecs := 0;
-        FResults.Add(P);
+        AddResult(Module.Name, msSkipped, 0);
         Continue;
       end;
 
@@ -292,39 +288,31 @@ begin
             begin
               TUtils.LogError(E.Message);
               Inc(FModulesFailed);
-              P := New(PModuleResult);
-              P^.Name := Module.Name;
-              P^.Status := msFailure;
-              P^.ElapsedSecs := 0;
-              FResults.Add(P);
+              AddResult(Module.Name, msFailure, 0);
               Continue;
             end;
           end;
         finally
-          DepResolver.Free;
+          DepResolver.Free();
         end;
       end;
 
       { Change to module directory }
       CurrentDir := Module.Path;
       try
-        ChDir(CurrentDir);
+        SetCurrentDir(CurrentDir);
       except
         TUtils.LogError('Failed to change to module directory: ' + CurrentDir);
         Inc(FModulesFailed);
         Result := 1;
-        P := New(PModuleResult);
-        P^.Name := Module.Name;
-        P^.Status := msFailure;
-        P^.ElapsedSecs := 0;
-        FResults.Add(P);
+        AddResult(Module.Name, msFailure, 0);
         Continue;
       end;
 
       { Create appropriate command for this module based on goal }
       ModuleConfig := Module.Config;
       ModuleCommand := nil;
-      ModuleExecutor := TCommandExecutor.Create;
+      ModuleExecutor := TCommandExecutor.Create();
       try
         case FGoalName of
           'clean':
@@ -354,11 +342,7 @@ begin
             TUtils.LogError('Unsupported goal in reactor: ' + FGoalName);
             Inc(FModulesFailed);
             Result := 1;
-            P := New(PModuleResult);
-            P^.Name := Module.Name;
-            P^.Status := msFailure;
-            P^.ElapsedSecs := 0;
-            FResults.Add(P);
+            AddResult(Module.Name, msFailure, 0);
             Continue;
           end;
         end;
@@ -370,119 +354,110 @@ begin
             ModuleCommand.Verbose := FVerbose;
             if ModuleExecutor.Execute(ModuleCommand) = 0 then
             begin
-              ElapsedSecs := (Now - ModuleStartTime) * 86400.0;
+              ElapsedSecs := (InstantNow().ToUnixMillis() - ModuleStartTime) / 1000.0;
               Inc(FModulesBuilt);
-              P := New(PModuleResult);
-              P^.Name := Module.Name;
-              P^.Status := msSuccess;
-              P^.ElapsedSecs := ElapsedSecs;
-              FResults.Add(P);
-              TUtils.LogSeparator;
+              AddResult(Module.Name, msSuccess, ElapsedSecs);
+              TUtils.LogSeparator();
               TUtils.LogInfo(Format('BUILD SUCCESS [%7.3f s]', [ElapsedSecs]));
-              TUtils.LogSeparator;
+              TUtils.LogSeparator();
             end
             else
             begin
-              ElapsedSecs := (Now - ModuleStartTime) * 86400.0;
+              ElapsedSecs := (InstantNow().ToUnixMillis() - ModuleStartTime) / 1000.0;
               Inc(FModulesFailed);
               Result := 1;
-              P := New(PModuleResult);
-              P^.Name := Module.Name;
-              P^.Status := msFailure;
-              P^.ElapsedSecs := ElapsedSecs;
-              FResults.Add(P);
-              TUtils.LogSeparator;
+              AddResult(Module.Name, msFailure, ElapsedSecs);
+              TUtils.LogSeparator();
               TUtils.LogInfo(Format('BUILD FAILURE [%7.3f s]', [ElapsedSecs]));
-              TUtils.LogSeparator;
+              TUtils.LogSeparator();
               { Stop reactor build on first failure (fail-fast) }
               Break;
             end;
           finally
-            ModuleCommand.Free;
+            ModuleCommand.Free();
           end;
         end;
 
       finally
-        ModuleExecutor.Free;
+        ModuleExecutor.Free();
       end;
     end;
 
     { Restore original directory }
     try
-      ChDir(OriginalDir);
+      SetCurrentDir(OriginalDir);
     except
       { Ignore errors restoring directory }
     end;
 
     { Print reactor summary }
-    PrintReactorSummary((Now - OverallStartTime) * 86400.0);
+    PrintReactorSummary((InstantNow().ToUnixMillis() - OverallStartTime) / 1000.0);
 
     if FModulesFailed > 0 then
       Result := 1;
 
   finally
-    BuildOrder.Free;
+    BuildOrder.Free();
   end;
 end;
 
-procedure TReactorCommand.PrintReactorSummary(ATotalSecs: Double);
+procedure TReactorCommand.PrintReactorSummary(ATotalSecs: Float64);
 var
-  I: Integer;
-  P: PModuleResult;
-  MaxNameLen, DotCount: Integer;
+  I: Int;
+  R: TModuleResult;
+  MaxNameLen, DotCount: Int;
   ModuleName, Dots, StatusStr, Line: string;
 begin
   { Find longest module name for dot alignment }
   MaxNameLen := 0;
   for I := 0 to FResults.Count - 1 do
   begin
-    P := PModuleResult(FResults[I]);
-    if Length(P^.Name) > MaxNameLen then
-      MaxNameLen := Length(P^.Name);
+    R := FResults[I];
+    if Length(R.Name) > MaxNameLen then
+      MaxNameLen := Length(R.Name);
   end;
 
-  TUtils.LogSeparator;
+  TUtils.LogSeparator();
   TUtils.LogInfo('Reactor Summary:');
   TUtils.LogInfo('');
 
   for I := 0 to FResults.Count - 1 do
   begin
-    P := PModuleResult(FResults[I]);
-    ModuleName := P^.Name;
+    R := FResults[I];
+    ModuleName := R.Name;
 
     { Pad with dots so all status columns align }
     DotCount := MaxNameLen - Length(ModuleName) + 4;
-    Dots := StringOfChar('.', DotCount);
+    Dots := DupeString('.', DotCount);
 
-    case P^.Status of
+    case R.Status of
       msSuccess: StatusStr := 'SUCCESS';
       msFailure: StatusStr := 'FAILURE';
       msSkipped: StatusStr := 'SKIPPED';
     end;
 
-    if P^.Status = msSkipped then
+    if R.Status = msSkipped then
       Line := ModuleName + ' ' + Dots + ' ' + StatusStr
     else
-      Line := ModuleName + ' ' + Dots + ' ' + StatusStr + Format(' [%7.3f s]', [P^.ElapsedSecs]);
+      Line := ModuleName + ' ' + Dots + ' ' + StatusStr + Format(' [%7.3f s]', [R.ElapsedSecs]);
 
     TUtils.LogInfo(Line);
   end;
 
-  TUtils.LogSeparator;
+  TUtils.LogSeparator();
   if FModulesFailed = 0 then
     TUtils.LogInfo('BUILD SUCCESS')
   else
     TUtils.LogInfo('BUILD FAILURE');
-  TUtils.LogSeparator;
+  TUtils.LogSeparator();
   TUtils.LogInfo(Format('Total time: %.3f s', [ATotalSecs]));
-  TUtils.LogSeparator;
+  TUtils.LogSeparator();
 end;
 
 function TReactorCommand.GetDependencies: TBuildCommandList;
 begin
   { Reactor builds have no build-goal dependencies (no pre-requisite goals) }
-  Result := TBuildCommandList.Create;
-  Result.FreeObjects := False;
+  Result := TBuildCommandList.Create();
 end;
 
 end.
