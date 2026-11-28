@@ -39,7 +39,8 @@
     <testSource>TestRunner.pas</testSource>
   </test>
 
-  <!-- Build Profiles -->
+  <!-- Build Profiles (Blaise options; Blaise has no optimisation levels,
+       so a release build is the default build) -->
   <profiles>
     <profile>
       <id>debug</id>
@@ -47,10 +48,10 @@
         <define>DEBUG</define>
       </defines>
       <compilerOptions>
-        <option>-g</option>
-        <option>-gl</option>
-        <option>-gh</option>
-        <option>-Criot</option>
+        <!-- report memory leaks when the program exits -->
+        <option>--debug</option>
+        <!-- debug information for the PDR debugger -->
+        <option>--debug-opdf</option>
       </compilerOptions>
     </profile>
 
@@ -59,12 +60,6 @@
       <defines>
         <define>RELEASE</define>
       </defines>
-      <compilerOptions>
-        <option>-O3</option>
-        <option>-CX</option>
-        <option>-XX</option>
-        <option>-Xs</option>
-      </compilerOptions>
     </profile>
   </profiles>
 </project>

@@ -25,6 +25,8 @@ type
     procedure TestVersionFromBannerWithoutVersionHasNoSpaces;
     procedure TestTargetIsTheHost;
     procedure TestSourceDirectoryIsSearchedFirst;
+    procedure TestDefinesReachTheCompiler;
+    procedure TestOnlyLongOptionsReachTheCompiler;
   end;
 
 implementation
@@ -92,6 +94,36 @@ begin
       B.SourceFlag('src/test/pascal/TestRunner.pas'));
     AssertEquals('no directory, no extra path', '--source Main.pas',
       B.SourceFlag('Main.pas'));
+  finally
+    B.Free();
+  end;
+end;
+
+{ <define> entries (project and profile) become --define options: Blaise
+  has them, so dropping them left a project's conditional code silently
+  switched off. }
+procedure TTestBlaiseBackendIdentity.TestDefinesReachTheCompiler;
+var
+  B: TBlaiseBackend;
+begin
+  B := TBlaiseBackend.Create('blaise');
+  try
+    AssertEquals('--define DEBUG', B.DefineFlag('DEBUG'));
+  finally
+    B.Free();
+  end;
+end;
+
+{ FPC's single-dash options (an FPC-era profile) are not Blaise's; Blaise's
+  own long options pass through. }
+procedure TTestBlaiseBackendIdentity.TestOnlyLongOptionsReachTheCompiler;
+var
+  B: TBlaiseBackend;
+begin
+  B := TBlaiseBackend.Create('blaise');
+  try
+    AssertEquals('--debug-opdf', B.ExtraOptionFlag('--debug-opdf'));
+    AssertEquals('', B.ExtraOptionFlag('-O3'));
   finally
     B.Free();
   end;

@@ -155,7 +155,7 @@ end;
 
 function TBlaiseBackend.DefineFlag(const ADefine: string): string;
 begin
-  Result := '';  { Conditional compilation defines not yet supported. }
+  Result := '--define ' + ADefine;
 end;
 
 function TBlaiseBackend.ExtraOptionFlag(const AOption: string): string;
