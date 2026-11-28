@@ -7,7 +7,8 @@
 
 A Maven-inspired build automation tool for Pascal projects.
 
-image:https://img.shields.io/badge/FPC-3.2.2+-blue.svg[FPC Version]
+image:https://img.shields.io/badge/built%20with-Blaise%200.16+-blue.svg[Built with Blaise]
+image:https://img.shields.io/badge/builds-FPC%20%7C%20Blaise-blue.svg[Builds FPC and Blaise projects]
 image:https://img.shields.io/badge/license-BSD--3--Clause-green.svg[License]
 
 toc::[]
@@ -19,12 +20,18 @@ conventions and lifecycle management to Pascal development. It follows the
 principle of **convention over configuration** with sensible defaults,
 allowing you to override only what you need to change.
 
+PasBuild is written in https://github.com/graemeg/blaise[Blaise] and is
+built with the Blaise compiler, which is all you need to build it from
+source.  It builds your projects with either compiler: Free Pascal (FPC) or
+Blaise.  (PasBuild was first written for FPC; link:docs/blaise-port.adoc[the
+port to Blaise] records how it moved.)
+
 == Features
 
 **Core Functionality:**
 
 * ✅ **pasbuild clean** - Removes build artifacts
-* ✅ **pasbuild compile [-p profile]** - Compiles with FPC
+* ✅ **pasbuild compile [-p profile]** - Compiles with FPC or Blaise
 * ✅ **pasbuild test-compile** - Compiles tests (compile → test-compile)
 * ✅ **pasbuild test** - Runs tests (compile → test-compile → test)
 * ✅ **pasbuild package** - Creates ZIP archive (clean → compile → package)
@@ -41,8 +48,8 @@ allowing you to override only what you need to change.
 * ✅ Duplicate goal prevention
 * ✅ Fail-fast error handling
 * ✅ Cross-platform path handling (Maven convention)
-* ✅ Self-hosting (PasBuild can build itself)
-* ✅ Zero memory leaks (verified with -gh)
+* ✅ Self-hosting (PasBuild, built with Blaise, builds and tests itself)
+* ✅ Memory managed by Blaise's automatic reference counting
 * ✅ Multi-module projects with dependency resolution
 * ✅ Topological build ordering with cycle detection
 * ✅ Module selection flag (-m) for selective builds
@@ -149,10 +156,14 @@ See link:docs/quick-start-guide.adoc[Quick Start Guide] for detailed usage instr
 
 [source,bash]
 ----
-# Install PasBuild (bootstrap from source)
+# Install PasBuild: bootstrap it from source with Blaise (BOOTSTRAP.txt)
 git clone https://github.com/graemeg/pasbuild.git
 cd pasbuild
-./bootstrap.sh  # See BOOTSTRAP.txt for manual steps
+mkdir -p target
+cp src/main/resources/version.inc src/main/resources/build-date.inc target/
+blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
+  --unit-cache target/units --output target/pasbuild
+./target/pasbuild compile --compiler blaise   # PasBuild rebuilds itself
 
 # Create a new project
 mkdir myapp && cd myapp
@@ -177,14 +188,29 @@ pasbuild package
 * link:docs/dependency-management-design.adoc[Dependency Management Design] - Local repository and dependencies
 * link:docs/remote-dependency-management-design.adoc[Remote Dependency Management Design] - Package registry, fetching and publishing
 * https://github.com/graemeg/pasbuild-registry[PasBuild Central Registry] - The default package registry
-* link:BOOTSTRAP.txt[Bootstrap Instructions] - First-time compilation
+* link:BOOTSTRAP.txt[Bootstrap Instructions] - First-time compilation with Blaise
+* link:docs/blaise-port.adoc[Porting PasBuild to Blaise] - What changed from the FPC code base, and why
 
 == Requirements
 
-* Free Pascal Compiler (FPC) 3.2.2 or later
-* FPC must be in your system PATH
-* OpenSSL (only for fetching remote dependencies and `publish`); on macOS install
-  OpenSSL 3 via Homebrew or MacPorts
+*To build PasBuild:*
+
+* The https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later.
+  Until 0.16.0 is released, use a pre-release build of Blaise `master`.
+  For a Windows `pasbuild.exe`, cross-compile with `--target
+  windows-x86_64` (see link:BOOTSTRAP.txt[BOOTSTRAP.txt]).
+
+*To build your projects:*
+
+* A Pascal compiler in your PATH: FPC 3.2.2 or later (the default), or
+  Blaise.  Choose it with `--compiler <path>` or the `PASBUILD_COMPILER`
+  environment variable.
+
+*For remote dependencies and `publish`:*
+
+* OpenSSL 3.  On macOS install it via Homebrew or MacPorts; on Windows
+  `libssl-3-x64.dll` and `libcrypto-3-x64.dll` must be on the DLL search
+  path.
 
 == License
 
@@ -202,5 +228,6 @@ open issues for bugs and feature requests.
 == Acknowledgments
 
 * Inspired by Apache Maven's convention-over-configuration philosophy
-* Built with Free Pascal Compiler
-* Uses FPC's standard library units (zipper, DOM, XMLRead)
+* Built with the Blaise compiler, using its standard library (XML, JSON,
+  HTTP and TLS, zip, processes)
+* First written for, and still building projects with, the Free Pascal Compiler

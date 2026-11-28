@@ -2,12 +2,12 @@
 # Build and run the ported test suite with Blaise (docs/blaise-port.adoc).
 #   extras/blaise-port/test.sh [--fix] [runner args]
 # --fix first runs fpc2blaise.py fixcalls, which adds the () the compiler
-# asks for.  The compiler is $BLAISE, else the Blaise worktree carrying the
-# stdlib additions the port needs.
+# asks for.  The compiler is $BLAISE, else $PASBUILD_COMPILER, else blaise
+# on the PATH.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
-BLAISE=${BLAISE:-$HOME/devel/blaise/.claude/worktrees/stdlib-for-pasbuild/compiler/target/blaise}
+BLAISE=${BLAISE:-${PASBUILD_COMPILER:-blaise}}
 # What process-resources writes: the version and build date PasBuild.CLI
 # embeds.
 mkdir -p target

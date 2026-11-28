@@ -1,95 +1,100 @@
 PasBuild Bootstrap Instructions
 ================================
 
-PasBuild is a self-hosting build tool, meaning it can build itself once
-bootstrapped. This file contains instructions for the initial compilation
-before PasBuild can be used to build itself.
+PasBuild is written in Blaise and is self-hosting: once bootstrapped, it
+builds itself.  This file contains the instructions for the first
+compilation, before a PasBuild exists to do it.
+
+(PasBuild projects themselves may use FPC or Blaise; only building PasBuild
+needs Blaise.)
+
 
 Prerequisites
 -------------
 
-- Free Pascal Compiler (FPC) 3.2.2 or later installed and available in PATH
-- Verify installation: fpc -iV
+- The Blaise compiler, 0.16.0 or later, with its RTL and standard library
+  sources configured (blaise.cfg).  Until 0.16.0 is released, use a
+  pre-release build of Blaise master: https://github.com/graemeg/blaise
+- Verify the installation (the first line names the version):
+
+     blaise --help
 
 
 Bootstrap Steps
 ---------------
 
-1. Create the output directories:
+Run these from the PasBuild source root.
 
-   Linux/macOS/FreeBSD/Unix:
-     mkdir -p target/units
+1. Copy the resource templates into target/:
 
-   Windows:
-     mkdir target\units
+   PasBuild embeds target/version.inc and target/build-date.inc when it is
+   compiled.  Copied unfiltered, the bootstrap binary reports
+   "${project.version}" and "${build.date}" literally; step 4 rebuilds it
+   with the real values.
 
-
-2. Process resources (copy and filter version.inc):
-
-   Linux/macOS/FreeBSD/Unix:
      mkdir -p target
-     sed 's/\${project.version}/1.0.0/g' src/main/resources/version.inc > target/version.inc
-
-   Windows (PowerShell):
-     mkdir target
-     (Get-Content src\main\resources\version.inc) -replace '\$\{project\.version\}', '1.0.0' | Set-Content target\version.inc
-
-   Windows (Command Prompt - manual):
-     mkdir target
-     echo '1.0.0' > target\version.inc
+     cp src/main/resources/version.inc src/main/resources/build-date.inc target/
 
 
-3. Compile PasBuild using FPC directly:
+2. Compile PasBuild with Blaise:
 
-   Linux/macOS/FreeBSD/Unix:
-     fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget -Fisrc/main/resources -Fusrc/main/pascal src/main/pascal/PasBuild.pas
-
-   Windows:
-     fpc -Mobjfpc -O1 -FEtarget -FUtarget\units -Fitarget -Fisrc\main\resources -Fusrc\main\pascal src\main\pascal\PasBuild.pas
+     blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
+       --unit-cache target/units --output target/pasbuild
 
 
-4. Verify the build:
+3. Verify the build:
 
-   Linux/macOS/FreeBSD/Unix:
-     ./target/PasBuild --version
-
-   Windows:
-     target\PasBuild.exe --version
+     ./target/pasbuild --version
 
 
-5. Once bootstrapped, you can use PasBuild to build itself:
+4. Let PasBuild build itself.  PasBuild uses FPC unless told otherwise, so
+   name the compiler:
 
-   Linux/macOS/FreeBSD/Unix:
-     ./target/PasBuild compile
+     ./target/pasbuild compile --compiler blaise
 
-   Windows:
-     target\PasBuild.exe compile
+   or set it for the session:
+
+     export PASBUILD_COMPILER=blaise
+     ./target/pasbuild compile
+
+   The rebuilt target/pasbuild reports its real version and build date.
+
+
+5. Run the test suite (optional):
+
+     ./target/pasbuild test --compiler blaise
+
+
+Windows
+-------
+
+Build a Windows executable by cross-compiling (step 1 as above, then):
+
+     blaise --target windows-x86_64 --source src/main/pascal/PasBuild.pas \
+       --unit-path src/main/pascal --unit-cache target/units-win64 \
+       --output target/pasbuild.exe
+
+Copy target/pasbuild.exe to the Windows machine.  Fetching remote
+dependencies needs OpenSSL 3 there (libssl-3-x64.dll and
+libcrypto-3-x64.dll on the DLL search path).
 
 
 Troubleshooting
 ---------------
 
-- If you get "fpc: command not found", ensure FPC is installed and in your PATH
-- If compilation fails, check that you're in the project root directory
-- The output executable will be in the target/ directory
-- Unit files (.ppu, .o) will be in target/units/
-- Running --version on the bootstrapped binary will show "${build.date}" literally;
-  this is expected. Run step 5 to rebuild with PasBuild itself and get correct output.
+- "blaise: command not found": put the Blaise compiler on your PATH, or
+  give its full path in step 2 and to --compiler in step 4.
+- An error naming a missing stdlib unit (IO.Files, Net.Http.Client, ...):
+  blaise.cfg does not point at the Blaise standard library sources, or the
+  Blaise build is older than 0.16.0.
+- Run every step from the PasBuild source root; the output is in target/.
 
 
 Clean Build
 -----------
 
-To clean and rebuild from scratch:
-
-   Linux/macOS/FreeBSD/Unix:
      rm -rf target
-     mkdir -p target/units
-     sed 's/\${project.version}/1.0.0/g' src/main/resources/version.inc > target/version.inc
-     fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget -Fisrc/main/resources -Fusrc/main/pascal src/main/pascal/PasBuild.pas
-
-   Windows:
-     rmdir /s /q target
-     mkdir target\units
-     echo '1.0.0' > target\version.inc
-     fpc -Mobjfpc -O1 -FEtarget -FUtarget\units -Fitarget -Fisrc\main\resources -Fusrc\main\pascal src\main\pascal\PasBuild.pas
+     mkdir -p target
+     cp src/main/resources/version.inc src/main/resources/build-date.inc target/
+     blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
+       --unit-cache target/units --output target/pasbuild

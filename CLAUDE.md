@@ -3,11 +3,15 @@
 ## Project Summary
 
 PasBuild is a Maven-inspired build automation tool for Pascal projects (FPC and Blaise compilers).
-It is written in Object Pascal, self-hosting (builds itself), and follows
-convention-over-configuration with a goal-based lifecycle.
+It is written in Blaise (ported from FPC on 2026-11-28: `docs/blaise-port.adoc`),
+self-hosting (builds itself), and follows convention-over-configuration with
+a goal-based lifecycle.  It still builds FPC projects: only PasBuild itself
+needs Blaise.
 
-- **Language**: Object Pascal (FPC, `{$mode objfpc}{$H+}`)
-- **Testing**: FPCUnit (`fpcunit`, `testregistry`, `consoletestrunner`)
+- **Language**: Blaise (0-based UTF-8 strings, ARC, `static` members; see the
+  Blaise repository's `docs/language-rationale.adoc`).  Minimum Blaise 0.16.0
+  (or a `master` build carrying `IsTerminal`, `ReadLn` and the JSON typed accessors)
+- **Testing**: `blaise.testing` (`TestRunner.pas`, `<framework>blaise</framework>`)
 - **License**: BSD-3-Clause
 - **Author**: Graeme Geldenhuys
 - **Current version**: 1.11.0-SNAPSHOT (v1.10.1 released 2026-11-02)
@@ -16,11 +20,10 @@ convention-over-configuration with a goal-based lifecycle.
 
 ## Build and Test Commands
 
-**Compiler override:** PasBuild itself is built with FPC. The shell environment
-sets `PASBUILD_COMPILER` to the Blaise compiler by default, so always prefix
-pasbuild commands with an empty `PASBUILD_COMPILER=` to fall back to `fpc`
-(e.g. `PASBUILD_COMPILER= pasbuild compile`). The commands below omit the
-prefix for brevity; add it every time.
+**Compiler:** PasBuild itself is built with Blaise.  The shell environment
+sets `PASBUILD_COMPILER` to the Blaise compiler, so the commands below work
+as they are; elsewhere pass `--compiler blaise`.  PasBuild's own default for
+user projects remains `fpc`.
 
 ```bash
 # Build PasBuild itself
@@ -29,8 +32,12 @@ pasbuild compile
 # Compile tests only
 pasbuild test-compile
 
-# Run tests (compiled binary lives in target/)
-cd target && ./TestRunner --all --format=plain
+# Run tests (compiled binary lives in target/; blaise.testing options)
+cd target && ./TestRunner                       # all tests
+cd target && ./TestRunner --suite TTestRemoteClientCreate
+
+# Without a PasBuild: build and run the tests with Blaise directly
+extras/blaise-port/test.sh
 
 # Build with a profile
 pasbuild compile -p release
@@ -44,10 +51,14 @@ pasbuild compile -m mylib # selected module + its dependencies
 ### Bootstrap (first-time, before pasbuild exists)
 
 ```bash
-mkdir -p target/units
-sed 's/\${project.version}/1.0.0/g' src/main/resources/version.inc > target/version.inc
-fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget -Fusrc/main/pascal src/main/pascal/PasBuild.pas
+mkdir -p target
+cp src/main/resources/version.inc src/main/resources/build-date.inc target/
+blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
+  --unit-cache target/units --output target/pasbuild
+./target/pasbuild compile --compiler blaise   # rebuild with the real version
 ```
+
+See `BOOTSTRAP.txt` (also the Windows cross-build).
 
 ---
 
@@ -89,7 +100,7 @@ pasbuild/
 | `PasBuild.ModuleDiscovery.pas` | `TModuleDiscoverer.DiscoverModules()` — walks aggregator `<modules>` list |
 | `PasBuild.Dependencies.pas` | `TDependencyResolver` — resolves `<dependencies>` from the local repository, falling back to remote registries |
 | `PasBuild.Settings.pas` | `TSettingsLoader` — `~/.pasbuild/settings.xml` (repositories, offline mode, HTTP timeouts) |
-| `PasBuild.Remote.pas` | HTTPS client wrapper (`fphttpclient` + OpenSSL), downloads, TLS verification |
+| `PasBuild.Remote.pas` | HTTPS client wrapper (`Net.Http.Client` + `Net.Tls.Provider`, OpenSSL), downloads, TLS verification |
 | `PasBuild.Remote.Manifest.pas` | Registry version manifest (`<version>.xml`) parser |
 | `PasBuild.Remote.Registry.pas` | Registry list resolution (project.xml → settings.xml → env → central) and manifest paths |
 | `PasBuild.Remote.Builder.pas` | Fetch → verify SHA-256 → extract → `pasbuild compile`/`install` subprocess pipeline |
@@ -99,7 +110,7 @@ pasbuild/
 | `PasBuild.ProjectFlattener.pas` | Self-contained `project.xml` for module archives (inherited version, module deps → package deps) |
 | `PasBuild.Compiler.*.pas` | Compiler backends (`Backend`, `FPC`, `Blaise`, `Factory`) |
 | `PasBuild.Repository.pas` | Local artifact repository support |
-| `PasBuild.Utils.pas` | `TUtils` — logging (`LogInfo`/`LogError`), FPC executable resolution |
+| `PasBuild.Utils.pas` | `TUtils` — logging (`LogInfo`/`LogError`), processes, zip, dates, console input |
 | `PasBuild.Command.Clean.pas` | `TCleanCommand` |
 | `PasBuild.Command.Compile.pas` | `TCompileCommand`, `TTestCompileCommand` |
 | `PasBuild.Command.Test.pas` | `TTestCommand` |
@@ -110,7 +121,9 @@ pasbuild/
 ### Test Units (`src/test/pascal/`)
 
 All test units follow the naming pattern `PasBuild.Test.*.pas` and register
-FPCUnit test cases. `TestRunner.pas` wires them all together.
+`blaise.testing` test cases. `TestRunner.pas` wires them all together;
+`PasBuild.Test.Files` holds shared helpers (`RemoveTreeIfExists`,
+`NativePath` for expectations written with `/`, `WriteSingleEntryZip`).
 
 ---
 
@@ -200,9 +213,12 @@ Child modules inherit `<version>` from the aggregator's `project.xml` when not e
 ## Development Conventions
 
 - **TDD**: Write failing tests first, then implement until tests pass.
-- **No memory leaks**: Verified with FPC's `-gh` heap trace flag.
-- **FPCUnit**: All test classes inherit from `TTestCase`; registered via `RegisterTest`.
-- **Generics**: Uses `specialize TFPGObjectList<T>` for typed collections.
+- **Memory**: ARC.  Break ownership cycles with `[Weak]`; `Free()` is an early release.
+- **Tests**: All test classes inherit from `TTestCase` (`blaise.testing`); registered via `RegisterTest`.
+- **Generics**: `TList<T>`, `TDictionary<K, V>` (`Generics.Collections`).
+- **Strings**: 0-based; `Pos` returns -1 when not found; `S[I]` is a byte.
+- **Windows**: paths are native (`\`); the suite passes in the Windows guest
+  (plugin tests are Unix-only: their mocks are shell scripts).
 - **Error handling**: Structured exceptions (`EProjectConfigError`, `EDependencyError`).
 - **Test suite**: expected to pass with 0 failures. On macOS compare paths via their
   physical form (`/tmp` and `/var` are symlinks into `/private`).
@@ -214,6 +230,7 @@ Child modules inherit `<version>` from the aggregator's `project.xml` when not e
 - Version: 1.11.0-SNAPSHOT (v1.10.1 released 2026-11-02)
 - Multi-module support, local dependency management and Maven-style reactor output complete
 - Blaise compiler support with incremental compilation (`--unit-cache`)
+- Written in Blaise since 2026-11-28 (514 tests on macOS and Windows; builds and tests itself)
 - Remote dependency management implemented (design: `docs/remote-dependency-management-design.adoc`):
   registry fetch/build pipeline, `--offline`, `--force-fetch`, `settings.xml`, `publish` goal
 - Central registry: https://github.com/graemeg/pasbuild-registry (first package: fpgui-framework 2.1.1)

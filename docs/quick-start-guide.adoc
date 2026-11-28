@@ -12,9 +12,19 @@ Complete guide to getting started with PasBuild.
 
 == Prerequisites
 
-=== Free Pascal Compiler
+PasBuild needs one compiler to build it and one (the same, or another) to
+build your projects:
 
-PasBuild requires the Free Pascal Compiler (FPC) version 3.2.2 or later.
+* *Building PasBuild* from source needs the
+  https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later
+  (until 0.16.0 is released, a pre-release build of Blaise `master`).
+  PasBuild is written in Blaise.
+* *Building your projects* needs FPC 3.2.2 or later, or Blaise, in your
+  PATH.  FPC is the default; choose Blaise (or a compiler outside the
+  PATH) with `--compiler <path>` or the `PASBUILD_COMPILER` environment
+  variable.
+
+=== Free Pascal Compiler
 
 **Verify FPC Installation:**
 
@@ -25,9 +35,7 @@ fpc -iV
 
 This should output a version number like `3.2.2` or higher.
 
-**FPC Must Be in PATH:**
-
-PasBuild needs to find the `fpc` command. Verify it's in your PATH:
+**FPC Must Be in PATH** (when it is the compiler your projects use):
 
 [source,shell]
 ----
@@ -41,6 +49,12 @@ If FPC is not found:
 * **macOS**: Install via Homebrew (`brew install fpc`) or download from https://www.freepascal.org
 * **Windows**: Download installer from https://www.freepascal.org and add to PATH
 
+=== Blaise
+
+The first line of `blaise --help` names the compiler's version.  Its
+`blaise.cfg` must point at the Blaise RTL and standard library sources (see
+the Blaise README).
+
 == Installing PasBuild
 
 === Option 1: Bootstrap from Source
@@ -53,19 +67,19 @@ git clone https://github.com/graemeg/pasbuild.git
 cd pasbuild
 ----
 
-**Bootstrap compilation:**
-
-Follow the instructions in link:../BOOTSTRAP.txt[BOOTSTRAP.txt]:
+**Bootstrap compilation** (link:../BOOTSTRAP.txt[BOOTSTRAP.txt] has the
+details, and the Windows cross-build):
 
 [source,shell]
 ----
-# Linux/macOS/FreeBSD
-mkdir -p target/units
-echo '1.0.0' > target\version.inc
-fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget -Fusrc/main/pascal src/main/pascal/PasBuild.pas
+mkdir -p target
+cp src/main/resources/version.inc src/main/resources/build-date.inc target/
+blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
+  --unit-cache target/units --output target/pasbuild
 
-# Verify build
-./target/PasBuild --version
+# PasBuild rebuilds itself, with its version and build date filled in
+./target/pasbuild compile --compiler blaise
+./target/pasbuild --version
 ----
 
 **Install to system (optional):**
@@ -73,7 +87,7 @@ fpc -Mobjfpc -O1 -FEtarget -FUtarget/units -Fitarget -Fusrc/main/pascal src/main
 [source,shell]
 ----
 # Copy to /usr/local/bin (or ~/bin)
-sudo cp target/PasBuild /usr/local/bin/pasbuild
+sudo cp target/pasbuild /usr/local/bin/pasbuild
 ----
 
 === Option 2: Pre-built Binary
