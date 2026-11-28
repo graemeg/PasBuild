@@ -524,8 +524,9 @@ it (flag).
 | open
 
 | No console `ReadLn`
-| `TUtils.ReadConsoleLine` over `_FdRead`; a stdlib routine is for the owner to decide
-| open
+| `ReadLn(out Line): Boolean` added to `SysUtils` (False at the end of
+  input); `TUtils.ReadConsoleLine` uses it
+| added
 
 | BUG-20261128-x86-builtin-replaces-self-method: on x86-64 a method named
   like a built-in (`WriteFile`) was replaced by the built-in
@@ -545,8 +546,14 @@ it (flag).
 | PasBuild raises `ENetworkError` itself (M-033)
 | by design
 
-| `WriteFile` ignores a failed open (FPC raises)
-| recorded for the owner; PasBuild code that writes must check the result
+| `WriteFile` ignored a failed open or write (FPC raises)
+| fixed: `WriteFile` and `AppendFile` raise `EInOutError` (runtime error
+  101 without SysUtils)
+| fixed
+
+| BUG-20261128-mixed-overload-proc-func: a function call resolves to a
+  procedure overload of the same name
+| avoided (both `ReadLn` overloads are functions)
 | open
 |===
 

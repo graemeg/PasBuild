@@ -1062,20 +1062,11 @@ begin
     Result := Copy(Result, 0, Length(Result) - 1);
 end;
 
-function _FdRead(Fd: Int32; Buf: Pointer; Count: Int): Int; external name '_FdRead';
 
 static function TUtils.ReadConsoleLine(): string;
-var
-  B: array[0..0] of Byte;
 begin
-  Result := '';
-  while _FdRead(0, @B[0], 1) = 1 do
-  begin
-    if B[0] = 10 then
-      Break;
-    if B[0] <> 13 then
-      Result := Result + Chr(B[0]);
-  end;
+  { '' at the end of input, as before }
+  ReadLn(Result);
 end;
 
 static function TUtils.TryDeleteFile(const APath: string): Boolean;
