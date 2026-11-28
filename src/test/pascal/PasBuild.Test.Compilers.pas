@@ -17,9 +17,10 @@ unit PasBuild.Test.Compilers;
 interface
 
 uses
-  Classes, SysUtils, blaise.testing,
+  Classes, SysUtils, Generics.Collections, blaise.testing,
   PasBuild.Types, PasBuild.Config, PasBuild.ModuleDiscovery, PasBuild.Utils,
-  PasBuild.Compiler.Blaise, PasBuild.Command.Publish;
+  PasBuild.Compiler.Blaise, PasBuild.Compiler.Factory, PasBuild.Settings,
+  PasBuild.Command.Publish;
 
 type
   TTestCompilersDeclaration = class(TTestCase)
@@ -40,6 +41,22 @@ type
     procedure TestOlderCompilerIsRefused;
     procedure TestPreReleaseOfTheMinimumIsAccepted;
     procedure TestUnknownCompilerVersionIsNotRefused;
+  end;
+
+  { Which compiler executable a run uses: --compiler, else the project's
+    declared compilers (PASBUILD_COMPILER when it is one of them, else the
+    path settings.xml gives, else the name on the PATH), else
+    PASBUILD_COMPILER, else fpc. }
+  TTestCompilerChoice = class(TTestCase)
+  published
+    procedure TestExplicitCompilerWins;
+    procedure TestNoDeclarationUsesTheEnvironment;
+    procedure TestNoDeclarationNoEnvironmentIsFpc;
+    procedure TestDeclarationBeatsAnotherKindInTheEnvironment;
+    procedure TestEnvironmentUsedWhenItIsTheDeclaredKind;
+    procedure TestEnvironmentUsedWhenItIsAnyDeclaredKind;
+    procedure TestSettingsGiveTheDeclaredCompilersPath;
+    procedure TestSettingsParseCompilerPaths;
   end;
 
   TTestPublishedCompilers = class(TTestCase)
@@ -223,6 +240,110 @@ begin
     TUtils.CompilerSupportError(Reqs, 'blaise', '', 'p'));
 end;
 
+{ TTestCompilerChoice }
+
+{ What kind of compiler an executable is, without running it: a path whose
+  name contains 'blaise' is Blaise, anything else FPC. }
+function FakeKindOf(const AExecutable: string): string;
+begin
+  if Pos('blaise', LowerCase(AExecutable)) >= 0 then
+    Result := 'blaise'
+  else
+    Result := 'fpc';
+end;
+
+function Declared(const ANames: array of string): TCompilerRequirementArray;
+var
+  I: Int;
+begin
+  SetLength(Result, Length(ANames));
+  for I := 0 to High(ANames) do
+    Result[I] := Requirement(ANames[I], '');
+end;
+
+function NoPaths(): TDictionary<string, string>;
+begin
+  Result := TDictionary<string, string>.Create();
+end;
+
+procedure TTestCompilerChoice.TestExplicitCompilerWins;
+begin
+  AssertEquals('/opt/fpc/bin/fpc', TCompilerBackendFactory.ChooseExecutable(
+    '/opt/fpc/bin/fpc', '/home/me/blaise', Declared(['blaise']), NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestNoDeclarationUsesTheEnvironment;
+begin
+  AssertEquals('/home/me/blaise', TCompilerBackendFactory.ChooseExecutable(
+    '', '/home/me/blaise', nil, NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestNoDeclarationNoEnvironmentIsFpc;
+begin
+  AssertEquals('fpc', TCompilerBackendFactory.ChooseExecutable(
+    '', '', nil, NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestDeclarationBeatsAnotherKindInTheEnvironment;
+begin
+  AssertEquals('fpGUI declares fpc; a Blaise in the environment is passed over',
+    'fpc', TCompilerBackendFactory.ChooseExecutable(
+      '', '/home/me/blaise', Declared(['fpc']), NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestEnvironmentUsedWhenItIsTheDeclaredKind;
+begin
+  AssertEquals('BlaiseUI declares blaise; the environment says where',
+    '/home/me/blaise', TCompilerBackendFactory.ChooseExecutable(
+      '', '/home/me/blaise', Declared(['blaise']), NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestEnvironmentUsedWhenItIsAnyDeclaredKind;
+begin
+  AssertEquals('not only the first declared compiler',
+    '/home/me/blaise', TCompilerBackendFactory.ChooseExecutable(
+      '', '/home/me/blaise', Declared(['fpc', 'blaise']), NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestSettingsGiveTheDeclaredCompilersPath;
+var
+  Paths: TDictionary<string, string>;
+begin
+  Paths := TDictionary<string, string>.Create();
+  Paths['blaise'] := '/opt/blaise/bin/blaise';
+  AssertEquals('/opt/blaise/bin/blaise', TCompilerBackendFactory.ChooseExecutable(
+    '', '/usr/bin/fpc', Declared(['blaise']), Paths, @FakeKindOf));
+  AssertEquals('no path for it: the name, found on the PATH', 'blaise',
+    TCompilerBackendFactory.ChooseExecutable(
+      '', '', Declared(['blaise']), NoPaths(), @FakeKindOf));
+end;
+
+procedure TTestCompilerChoice.TestSettingsParseCompilerPaths;
+var
+  Path: string;
+  Settings: TSettings;
+begin
+  Path := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-settings-compilers-' + IntToStr(GetProcessID()) + '.xml';
+  WriteFile(Path,
+    '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
+    '<settings>' + LineEnding +
+    '  <compilers>' + LineEnding +
+    '    <compiler>' + LineEnding +
+    '      <name>Blaise</name>' + LineEnding +
+    '      <path>/opt/blaise/bin/blaise</path>' + LineEnding +
+    '    </compiler>' + LineEnding +
+    '  </compilers>' + LineEnding +
+    '</settings>');
+  Settings := TSettingsLoader.LoadSettings(Path);
+  try
+    AssertEquals('/opt/blaise/bin/blaise', Settings.CompilerPaths['blaise']);
+  finally
+    Settings.Free();
+    DeleteFile(Path);
+  end;
+end;
+
 { TTestPublishedCompilers }
 
 procedure TTestPublishedCompilers.SetUp;
@@ -261,6 +382,7 @@ end;
 initialization
   RegisterTest(TTestCompilersDeclaration);
   RegisterTest(TTestCompilerSupportCheck);
+  RegisterTest(TTestCompilerChoice);
   RegisterTest(TTestPublishedCompilers);
 
 end.

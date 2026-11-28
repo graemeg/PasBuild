@@ -13,7 +13,7 @@ unit PasBuild.Settings;
 interface
 
 uses
-  Classes, SysUtils, Xml.Types, Xml.Reader,
+  Classes, SysUtils, Generics.Collections, Xml.Types, Xml.Reader,
   PasBuild.Types;
 
 type
@@ -23,6 +23,7 @@ type
     FOfflineMode: Boolean;
     FConnectTimeout: Int;
     FReadTimeout: Int;
+    FCompilerPaths: TDictionary<string, string>;
   public
     constructor Create;
     destructor Destroy; override;
@@ -31,6 +32,11 @@ type
     property OfflineMode: Boolean read FOfflineMode write FOfflineMode;
     property ConnectTimeout: Int read FConnectTimeout write FConnectTimeout;
     property ReadTimeout: Int read FReadTimeout write FReadTimeout;
+    { Where this machine's compilers are, as name=path ('blaise' =
+      '/opt/blaise/bin/blaise'): <compilers><compiler><name/><path/>.  A
+      project that declares a compiler with no path here finds it on the
+      PATH by name. }
+    property CompilerPaths: TDictionary<string, string> read FCompilerPaths;
   end;
 
   TSettingsLoader = class
@@ -39,6 +45,7 @@ type
       const ADefault: string = ''): string;
     static procedure ParseRepositories(ANode: TXMLElement; ASettings: TSettings);
     static procedure ParseHttp(ANode: TXMLElement; ASettings: TSettings);
+    static procedure ParseCompilerPaths(ANode: TXMLElement; ASettings: TSettings);
   public
     static function LoadSettings(const AFilePath: string): TSettings;
     static function GetDefaultPath: string;
@@ -55,6 +62,7 @@ begin
   FOfflineMode := False;
   FConnectTimeout := 30;
   FReadTimeout := 60;
+  FCompilerPaths := TDictionary<string, string>.Create();
 end;
 
 destructor TSettings.Destroy;
@@ -142,6 +150,23 @@ begin
     Result.OfflineMode := True;
 
   ParseHttp(Root.Find('http'), Result);
+  ParseCompilerPaths(Root.Find('compilers'), Result);
+end;
+
+static procedure TSettingsLoader.ParseCompilerPaths(ANode: TXMLElement; ASettings: TSettings);
+var
+  Element: TXMLElement;
+  Name, Path: string;
+begin
+  if ANode = nil then
+    Exit;
+  for Element in ANode.Elements('compiler') do
+  begin
+    Name := LowerCase(GetNodeText(Element, 'name'));
+    Path := GetNodeText(Element, 'path');
+    if (Name <> '') and (Path <> '') then
+      ASettings.CompilerPaths[Name] := Path;
+  end;
 end;
 
 static function TSettingsLoader.GetDefaultPath: string;

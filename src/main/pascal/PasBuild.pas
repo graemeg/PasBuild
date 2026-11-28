@@ -36,6 +36,7 @@ uses
   PasBuild.Dependencies,
   PasBuild.Plugin,
   PasBuild.Utils,
+  PasBuild.Settings,
   PasBuild.Compiler.Factory;
 
 var
@@ -50,6 +51,25 @@ var
   PluginPath: string;
   PhaseInfo: TPluginPhaseInfo;
   CompilerPath: string;
+  EnvCompiler: string;
+  DeclaredCompilerPath: string;
+
+{ The kind of compiler AExecutable is ('fpc' or 'blaise'), for the choice
+  a project's <compilers> makes. }
+function KindOfExecutable(const AExecutable: string): string;
+begin
+  Result := TCompilerBackendFactory.KindOf(AExecutable);
+end;
+
+{ Absolute, when APath names a directory: relative paths would break once
+  the run changes into a module directory.  A bare name ('fpc') is left for
+  the PATH. }
+function CompilerPathForRun(const APath: string): string;
+begin
+  Result := APath;
+  if (Pos('/', Result) >= 0) or (Pos('\', Result) >= 0) then
+    Result := ExpandFileName(Result);
+end;
 
 { The whole run; its result is the process exit code. }
 function RunPasBuild(): Int;
@@ -66,24 +86,22 @@ begin
 
 
   // Resolve compiler executable and instantiate backend via factory.
-  // Precedence: --compiler flag > PASBUILD_COMPILER env > PASBUILD_FPC env (deprecated) > 'fpc'
+  // Precedence: --compiler flag > PASBUILD_COMPILER env > PASBUILD_FPC env (deprecated) > 'fpc'.
+  // A project that declares its <compilers> may change this once it is
+  // loaded (below).
   begin
-    if Args.CompilerExecutable <> '' then
-      CompilerPath := Args.CompilerExecutable
-    else if GetEnvironmentVariable('PASBUILD_COMPILER') <> '' then
-      CompilerPath := GetEnvironmentVariable('PASBUILD_COMPILER')
-    else if GetEnvironmentVariable('PASBUILD_FPC') <> '' then
+    EnvCompiler := GetEnvironmentVariable('PASBUILD_COMPILER');
+    if (EnvCompiler = '') and (GetEnvironmentVariable('PASBUILD_FPC') <> '') then
     begin
       TUtils.LogWarning('PASBUILD_FPC is deprecated; use PASBUILD_COMPILER instead');
-      CompilerPath := GetEnvironmentVariable('PASBUILD_FPC');
-    end
-    else
-      CompilerPath := 'fpc';
+      EnvCompiler := GetEnvironmentVariable('PASBUILD_FPC');
+    end;
     // Expand relative paths to absolute now, before SetCurrentDir changes CWD
-    // to the module directory.  Plain names like 'fpc' (no path separator) are
-    // left unchanged so the shell can still find them via PATH.
-    if (Pos('/', CompilerPath) >= 0) or (Pos('\', CompilerPath) >= 0) then
-      CompilerPath := ExpandFileName(CompilerPath);
+    // to the module directory.
+    if EnvCompiler <> '' then
+      EnvCompiler := CompilerPathForRun(EnvCompiler);
+    CompilerPath := CompilerPathForRun(TCompilerBackendFactory.ChooseExecutable(
+      Args.CompilerExecutable, EnvCompiler, nil, nil, @KindOfExecutable));
     TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
     TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
     TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend().Name()
@@ -201,6 +219,27 @@ begin
         Result := 1;
         Exit;
       end;
+      end;
+    end;
+
+    // A project that declares its compilers is built by one of them:
+    // PASBUILD_COMPILER when it is a declared kind, else the first declared
+    // compiler, at its settings.xml path or by name on the PATH.  An
+    // explicit --compiler is left as it is (and checked by compile).
+    if (Args.Goal <> bgInit) and (Args.CompilerExecutable = '') and
+       (Length(Config.Compilers) > 0) then
+    begin
+      DeclaredCompilerPath := CompilerPathForRun(TCompilerBackendFactory.ChooseExecutable('',
+        EnvCompiler, Config.Compilers,
+        TSettingsLoader.LoadSettings(TSettingsLoader.GetDefaultPath()).CompilerPaths,
+        @KindOfExecutable));
+      if DeclaredCompilerPath <> CompilerPath then
+      begin
+        CompilerPath := DeclaredCompilerPath;
+        TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
+        TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
+        TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend().Name()
+          + ' (' + CompilerPath + '), as project.xml declares');
       end;
     end;
 
