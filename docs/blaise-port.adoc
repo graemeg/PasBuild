@@ -1,0 +1,586 @@
+= Porting PasBuild to Blaise
+:toc: left
+:sectnums:
+
+== Purpose and scope
+
+PasBuild is written for Free Pascal.  This document plans its port to
+Blaise and records how the port is done.  It has two goals:
+
+. A PasBuild built by Blaise, at parity with the FPC build (every goal,
+  both compiler back ends, the same test suite passing), so the Blaise
+  tool chain no longer needs FPC and PasBuild runs on every Blaise target,
+  Windows x86_64 included.
+. Evidence for the Blaise migration analyser (planned, not yet built): the
+  porting log in <<porting-log>> records each kind of change an FPC unit
+  needed, how often, and whether it was mechanical.  Each entry is written
+  as a candidate analyser rule.
+
+The port is done on the `blaise-port` branch.  `master` keeps the FPC
+build, which stays the released PasBuild until the Blaise build reaches
+parity.  PasBuild keeps driving FPC projects: the FPC compiler back end is
+ported like the rest, not removed.
+
+== Summary
+
+PasBuild is 47 production units (15,900 lines) and 50 test units
+(13,900 lines).  The FPC build passes 514 tests (2026-11-28, macOS arm64,
+FPC 3.2.2).
+
+Blaise has an equivalent for every FPC library PasBuild uses, and several
+are deliberately shaped like their FPC counterparts (`TStringList`,
+`TObjectList`, `TComponent`, `blaise.testing`, which is a port of
+fpcunit).  Nothing in PasBuild needs a compiler feature Blaise lacks: there
+is no `goto`, no old-style `object` type with virtual methods, no
+`{$IF}` expression and no variant record.  Both unit cycles (`Remote` and
+`Dependencies`, `Plugin` and `CLI`) have one side in an implementation
+`uses` clause, which Blaise accepts (probed).
+
+The work is therefore library rework and the mechanical language changes,
+not compiler work.  The largest pieces are the XML code (six units, 151
+DOM calls, 87 of them in `PasBuild.Config`), the JSON code (two units),
+the process runner, and about 240 string-index sites to review for the
+change from 1-based to 0-based strings.
+
+== Library mapping
+
+[cols="2,2,4", options="header"]
+|===
+| FPC unit | Blaise | Notes
+
+| `SysUtils`, `StrUtils`, `DateUtils`
+| `SysUtils`, `StrUtils`, `DateUtils`
+| Same names; routine-by-routine differences are logged as they are found.
+  `Pos` returns -1 when not found.
+
+| `Classes` (`TStringList`)
+| `Classes`
+| Present: `Add`, `AddObject`, `AddStrings`, `IndexOf`, `Find`, `Sorted`,
+  `Duplicates`, `CaseSensitive`, `Text`, `CommaText`, `Objects`,
+  `LoadFromFile`, `SaveToFile`, `Sort`, `CustomSort`.  Missing:
+  `IndexOfName`/`Names`/`Values` (18 uses) and
+  `Delimiter`/`DelimitedText`/`StrictDelimiter` (10 uses).
+
+| `fgl` (`TFPGList`, `TFPGObjectList`), `contnrs`
+| `Generics.Collections`, `Contnrs`
+| `TList<T>`, `TObjectList<T>`, `TDictionary<K, V>`; no `specialize`.
+
+| `DOM`, `XMLRead`, `XMLWrite`
+| `Xml.Types`, `Xml.Reader`, `Xml.Writer`
+| A different model; see <<decision-xml>>.
+
+| `fpjson`, `jsonparser`
+| `Json.Types`, `Json.Reader`, `Json.Writer`
+| `PasBuild.Command.Resolve` writes JSON (the `resolve` goal's output);
+  `PasBuild.Remote.Forge` reads GitHub API answers.
+
+| `Process`
+| `IO.Process`
+| See <<decision-process>>.
+
+| `Zipper`
+| `Compression.Zip`
+| `TZipWriter` and `TZipReader`; `ZipSafePath` guards extraction.
+
+| `fphttpclient`, `opensslsockets`, `sslsockets`, `ssockets`, `openssl`
+| `Net.Http.Client`, `Net.Http.Client.Tls`
+| HTTPS with certificate verification; proven on Windows (Blaise
+  `windows-vm.sh tls-check`).
+
+| `RegExpr`
+| `Text.Regex`
+| .NET-shaped (`TRegex`, `TMatch`).
+
+| `base64`
+| `Encoding.Base64`
+|
+
+| `BaseUnix`, `Windows`, `cthreads`
+| `IO.Files`, `Platform.Info`; no `cthreads`
+| `BaseUnix` sets the executable bit after extraction
+  (`IO.Files.SetPermissions`); `Windows` enables console colours.
+  Threads need no unit.
+
+| `fpcunit`, `testregistry`, `consoletestrunner`
+| `blaise.testing`, `blaise.testing.runner.text`
+| A port of fpcunit: `TTestCase`, `SetUp`/`TearDown`, `AssertEquals`,
+  `RegisterTest`.
+|===
+
+== Language changes
+
+Counts are over `src/main` and `src/test` (both are ported).
+
+[cols="2,1,4", options="header"]
+|===
+| FPC construct | Sites | Blaise change
+
+| `{$mode objfpc}{$H+}`
+| 85
+| Delete: Blaise has one mode.
+
+| `{$I file.inc}`
+| 2
+| `{$EMBEDSTR}` (<<decision-version>>).
+
+| `{$I %FPCTARGETCPU%}`, `{$I %FPCTARGETOS%}`
+| 4
+| The target from `Platform.Info` or `{$IFDEF}`.
+
+| 1-based string indexing (`S[1]`, `S[I]` loops, `Copy(S, 1, ...)`)
+| about 240
+| Rewrite to 0-based; `S[N]` is a `Byte`.  Reviewed site by site, never
+  mechanically: a carried-over index still compiles.
+
+| `Char`
+| 5
+| `Byte`, or a one-byte `string`.
+
+| `specialize`
+| 5
+| Delete the keyword.
+
+| `with`
+| up to 164 (comments included)
+| Spell out the receiver.
+
+| Zero-argument calls without `()`, method pointers without `@`
+| most units
+| Add `()` and `@`.
+
+| `.Free`, `FreeAndNil`, `try ... finally Free`
+| about 700
+| Keep `Free` where ownership is explicit (it releases at once under ARC);
+  drop `try`/`finally` blocks that only free a local.  Back references
+  become `[Weak]`.
+|===
+
+== Decisions
+
+[[decision-xml]]
+=== XML through the Blaise document model
+
+* *Decision:* PasBuild reads and writes XML with `Xml.Types` (the
+  XLinq/JDOM-style model: `Root.Elements('module')`,
+  `ChildText('version')`, `Attributes['id']`), not with a DOM-compatible
+  layer.
+* *Alternatives rejected:* a DOM-compatible facade over `Xml.Types`, which
+  would keep the FPC code nearly unchanged; a DOM implementation in the
+  Blaise stdlib.
+* *Rationale:* the Blaise model is the better interface: one call where the
+  DOM needs a `FindNode`, a `nil` check and `TextContent`, with ownership
+  handled by ARC.  The port is also the evidence for the migration
+  analyser, which should learn the idiomatic rewrite, not a shim.
+
+[[decision-process]]
+=== Processes through `IO.Process`
+
+* *Decision:* compiler runs and subprocess builds use `IO.Process`
+  (`TSubprocess`, `RunProcess`).
+* *Alternatives rejected:* the stdlib's `Process.TProcess`, which takes
+  only an executable and parameters and reads all output at the end.
+* *Rationale:* PasBuild sets the environment and the working directory and
+  streams the compiler's output; `IO.Process` does all three and runs on
+  Linux, FreeBSD, macOS and Windows.
+
+[[decision-version]]
+=== The version and build date as embedded strings
+
+* *Decision:* `process-resources` writes `version.inc` and `build-date.inc`
+  holding the bare text (no quotes), and `PasBuild.CLI` embeds them with
+  `{$EMBEDSTR}`.
+* *Rationale:* Blaise has no `{$I}`; `{$EMBEDSTR}` is its way to bring a
+  file into a constant.  The resource filter keeps its job.
+
+=== `TStringList` gaps
+
+* *Decision:* where PasBuild keeps name=value pairs in a string list
+  (`IndexOfName`), the port uses `TDictionary<string, string>`; split and
+  join (`DelimitedText`) use `StrUtils`.  A missing member that ported FPC
+  code needs in general is added to the Blaise stdlib, with a test there,
+  and logged.
+* *Rationale:* PasBuild's pairs are maps; spelling them as maps is clearer
+  and the analyser should suggest the same.
+
+=== Bootstrap
+
+* *Decision:* the first Blaise build is one `blaise` command (no PasBuild),
+  as `BOOTSTRAP.txt` describes for FPC; after that the Blaise PasBuild
+  builds itself.  The project.xml gains a profile per compiler.
+* *Rationale:* a build tool must be buildable without itself.
+
+== Order of work
+
+Bottom-up through the unit graph, each unit with its tests, so the test
+count rises step by step towards 514:
+
+. *Foundations:* `Types`, `Compiler.Backend`, `Utils.Console`, `Utils`,
+  `Crypto.SHA256`.
+. *Configuration:* `Config` (the XML rewrite), `ModuleDiscovery`,
+  `Settings`, `Repository`, `ProjectFlattener`.
+. *Compiler back ends:* `Compiler.FPC`, `Compiler.Blaise`,
+  `Compiler.Factory`, `Bootstrap`.
+. *Local goals:* `Command`, `Clean`, `ProcessResources`,
+  `ProcessTestResources`, `Compile`, `Test`, `Package`, `Install`,
+  `SourcePackage`, `AggregatedPackage`, `AggregatedSourcePackage`,
+  `DependencyTree`, `Init`, `Resolve`.
+. *Remote:* `Remote`, `Remote.Manifest`, `Remote.Registry`,
+  `Remote.Builder`, `Dependencies`, `Remote.Forge`, `Publish`.
+. *Program:* `Reactor`, `Plugin`, `CLI`, `PasBuild`.
+
+Parity checks, in order: the test suite passes (514 tests or more); the
+Blaise PasBuild builds itself; it builds Blaise's stdlib, BlaiseUI and
+Hexagram with the same results as the FPC build; it runs on Windows x86_64
+(the Blaise project's Windows guest).
+
+== Risks
+
+* *0-based strings.*  A 1-based index carried over compiles and gives a
+  wrong answer.  Every string-index site is reviewed, and the tests are
+  ported before the unit they test.
+* *Ownership under ARC.*  Lists of objects (`TFPGObjectList` with
+  `FreeObjects`) and parent links in the module registry need owning and
+  `[Weak]` references chosen deliberately, or they leak through cycles.
+* *Library behaviour.*  Equivalent APIs differ in detail (HTTP redirects
+  and timeouts, zip timestamps and permissions, JSON number formats).  The
+  ported tests are the check; differences found are logged.
+
+[[porting-log]]
+== Porting log
+
+One row per kind of change, filled in as units are ported.  *Rule* is the
+candidate migration-analyser rule; *Auto* says whether a tool could make
+the change unaided (yes), propose it for review (review) or only point to
+it (flag).
+
+[cols="1,3,3,1,1", options="header"]
+|===
+| Rule | FPC | Blaise | Sites | Auto
+
+| M-001
+| `{$mode objfpc}{$H+}`, `{$modeswitch ...}`
+| (removed)
+| 85
+| yes
+
+| M-002
+| `fpcunit`, `testregistry`, `consoletestrunner`, `fgl`, `cthreads` in `uses`
+| `blaise.testing`, (dropped), `blaise.testing.runner.text`,
+  `Generics.Collections`, (dropped)
+|
+| yes
+
+| M-003
+| `specialize TFPGObjectList<T>`, `TFPGList<T>`
+| `TList<T>`
+|
+| yes
+
+| M-004
+| `List.FreeObjects := True`; `TObjectList.Create(True)`
+| (removed): a `TList<T>` of objects owns them under ARC
+|
+| yes
+
+| M-005
+| `destructor Destroy; override;` that only frees fields
+| (removed): ARC releases fields
+|
+| review
+
+| M-006
+| `try ... finally X.Free; end` around a local
+| kept as `X.Free()` (an early release under ARC); may be dropped later
+|
+| yes
+
+| M-007
+| untyped `TList` / `TObjectList` of one class, with casts on access
+| `TList<TClass>`, casts dropped; signatures change (`GetBuildOrder`)
+|
+| review
+
+| M-008
+| `Pos(Sub, S) = 1` (starts with)
+| `Pos(Sub, S) = 0`
+|
+| review
+
+| M-009
+| a nested routine adding to the enclosing function's `Result`
+| a local the routine adds to, assigned to `Result` at the end
+|
+| review
+
+| M-010
+| a zero-argument call without `()`
+| `()` added; common names by pattern, the rest from the compiler's
+  "requires () for a call" diagnostic (`fpc2blaise.py fixcalls`)
+|
+| yes
+
+| M-011
+| `Pos(Sub, S) = 0` / `> 0` (not found / found)
+| `< 0` / `>= 0`: `Pos` returns -1 when not found; one-time only (re-running on converted code would invert it)
+|
+| review
+
+| M-012
+| `class var`, `class function`, `class procedure`
+| `static` members
+|
+| yes
+
+| M-013
+| `Copy(S, I, N)` with a 1-based `I`; `Copy(S, Length(S) - K + 1, ...)` tail checks
+| 0-based `I`; tail checks become `EndsStr`/`EndsText`
+|
+| review
+
+| M-014
+| `StringReplace(S, A, B, [rfReplaceAll])`
+| `ReplaceAll(S, A, B)` (`StrUtils`); without `rfReplaceAll`, `Replace`
+|
+| yes
+
+| M-015
+| `AnsiStartsStr`, `AnsiEndsStr`, `AnsiSameText`, ...
+| `StartsStr`, `EndsStr`, `SameText` (one string type)
+|
+| yes
+
+| M-016
+| Zipper `AddFileEntry(Disk, Name)`
+| `TZipWriter.AddFile(Name, Disk)`: argument order reversed
+|
+| review
+
+| M-017
+| `Integer`, `Cardinal`, `Int64`, `Double`, `Single`
+| `Int32`/`Int`, `UInt32`, `Int64`, `Float64`, `Float32`
+|
+| yes
+
+| M-018
+| overloaded routines without `overload`
+| `overload;` added from the compiler's "missing 'overload'" diagnostic
+|
+| yes
+
+| M-019
+| `ChDir(Dir)`
+| `SetCurrentDir(Dir)`
+|
+| yes
+
+| M-020
+| `S[I]` compared with a character literal, 1-based `I`
+| `S[I]` is a `Byte` at a 0-based index: `S[I - 1] = Ord('x')`, or a string comparison
+|
+| review
+
+| M-021
+| `FormatDateTime('yyyy-mm-dd', Now)` and similar
+| small helpers over `DateUtils` (`TUtils.LocalDateStamp`, `LocalTimeOfDay`, `UtcTimestamp`)
+|
+| flag
+
+| M-022
+| `StringOfChar(C, N)`
+| `DupeString(S, N)`
+|
+| yes
+
+| M-023
+| `TStrings` parameters and fields
+| `TStringList`
+|
+| yes
+
+| M-024
+| `PathDelim`
+| `DirectorySeparator`
+|
+| yes
+
+| M-025
+| `GetCurrentDir` without a trailing separator
+| Blaise returns one: `TUtils.CurrentDir()` strips it
+|
+| flag
+
+| M-026
+| `Rec.Field.Free` on a record field
+| `Rec.Field := nil` (works around BUG-20261128-record-field-free-offset)
+|
+| flag
+
+| M-027
+| `FileIsReadOnly(Path)`
+| `not IsWritable(Path)` (`IO.Files`)
+|
+| yes
+
+| M-028
+| `EncodeDate`/`EncodeTime` arithmetic on `TDateTime`
+| `MakeInstantUtc(MakeDate(...), MakeTime(...)).ToUnixMillis()`, compared in milliseconds
+|
+| review
+
+| M-029
+| `TMemoryStream.LoadFromFile` to compare files
+| `ReadFile` and a string comparison
+|
+| review
+
+| M-030
+| `{$I %FPCTARGETCPU%}`, `{$I %FPCTARGETOS%}`
+| constants chosen with `{$IFDEF CPUAARCH64}`, `{$IFDEF DARWIN}`, ...
+|
+| review
+
+| M-031
+| a unit-private routine named like a builtin (`RemoveDir`)
+| renamed (`RemoveDirTree`): works around BUG-20261128-impl-routine-leaks-into-other-units
+|
+| flag
+
+| M-032
+| `Write(StdErr, ...)` through a `Text` variable
+| a flag selecting `StdErr`; `Write(V, ...)` with an `Int` variable prints the number
+|
+| flag
+| M-033
+| `TFPHTTPClient.Get` raising on a failed connection
+| `THttpClient.Request` returning nil: check it and raise
+|
+| review
+
+| M-034
+| TLS available once `opensslsockets` is in `uses`
+| `InstallOpenSSLProvider()` before the first https request
+|
+| flag
+|===
+
+[[results]]
+== Results
+
+* *Tests.*  The ported suite runs 509 tests and all pass: the FPC suite's
+  514, less the six `FindDarwinOpenSSL` tests (OpenSSL discovery is the
+  compiler's concern under Blaise, so the routine was removed), plus one
+  for the console check (`IsTerminal`).
+* *Behaviour.*  `resolve` gives output identical to the FPC build on the
+  single-module and multi-module samples; the Blaise build compiles and
+  tests the FPC samples with `PASBUILD_COMPILER=fpc`, and runs
+  `pasbuild test` over all 28 BlaiseUI modules.
+* *Self-hosting.*  The Blaise PasBuild builds PasBuild (`pasbuild
+  compile`), and that build builds and tests it again.
+* *Test-order dependence.*  Two FPC tests passed only because an earlier
+  test had left a compiler backend set; their fixture now sets one.
+* *Zip safety tests.*  `TZipWriter` refuses unsafe entry names, so the
+  extraction-safety tests write their hostile archive with a small raw
+  writer (`WriteSingleEntryZip`).
+
+[[blaise-gaps]]
+== Blaise gaps and defects found
+
+[cols="2,3,1", options="header"]
+|===
+| Item | Resolution | State
+
+| No `IsTerminal` (`isatty`)
+| `IsTerminal` added to the RTL platform port and `SysUtils`
+| added
+
+| No `GetUserDir`
+| added to `SysUtils`
+| added
+
+| `TJSONData.FindPath`, typed accessors (`Strings`, `Integers`, ...)
+| added to `Json.Types`
+| added
+
+| BUG-20261128-link-only-dep-loses-link-libs: a warm build dropped the
+  libraries of a unit reached only through a cached unit's implementation
+  section (`libssl`, `libcrypto`)
+| fixed in the unit loader and driver, with a regression test
+| fixed
+
+| BUG-20261128-record-field-free-offset
+| worked around (M-026)
+| open
+
+| BUG-20261128-arm64-for-in-finally-exit
+| worked around (the `finally` dropped)
+| open
+
+| BUG-20261128-static-call-in-closure, BUG-20261128-static-noparen-diagnostic
+| worked around (calls qualified with the type name)
+| open
+
+| BUG-20261128-impl-routine-leaks-into-other-units
+| worked around (M-031)
+| open
+
+| No console `ReadLn`
+| `TUtils.ReadConsoleLine` over `_FdRead`; a stdlib routine is for the owner to decide
+| open
+
+| BUG-20261128-x86-builtin-replaces-self-method: on x86-64 a method named
+  like a built-in (`WriteFile`) was replaced by the built-in
+| fixed in `uAST.IsBuiltinCall`, with tests pinning the call on both ISAs
+| fixed
+
+| BUG-20261128-stringlist-text-crlf: `TStringList.Text` kept the CR of CR LF
+| fixed: the setter accepts LF, CR LF and CR
+| fixed
+
+| BUG-20261128-windows-tls-no-trust-store: verified https failed on Windows
+| fixed: the client context loads the system ROOT and CA stores
+| fixed
+
+| `THttpClient.Request` returns nil on a failed connection or handshake
+  (FPC's client raises)
+| PasBuild raises `ENetworkError` itself (M-033)
+| by design
+
+| `WriteFile` ignores a failed open (FPC raises)
+| recorded for the owner; PasBuild code that writes must check the result
+| open
+|===
+
+[[windows]]
+== Windows
+
+The test runner and `pasbuild.exe` are cross-built (`--target
+windows-x86_64`) and run in the Blaise project's Windows 11 guest (x64
+emulation).
+
+[cols="1,3", options="header"]
+|===
+| Result | Detail
+
+| 514 of 514 pass, 21 ignored
+| the five plugin tests are ignored on Windows: their mock plugins are
+  `/bin/sh` scripts, and a Windows plugin is an `.exe`.  The other 16 were
+  already ignored by their own tests
+
+| `pasbuild.exe resolve`
+| gives the multi-module sample's modules and build order, with native
+  paths
+|===
+
+Faults the Windows run exposed in the code, fixed:
+
+* The FPC target queries took a shell's "not found" text as the target
+  name when no compiler could be run (every platform).
+* The aggregator child check assumed one separator.
+* Registry fetches had no TLS provider installed (every platform), and a
+  failed connection's nil response was dereferenced.
+
+In the tests: expectations written with `/` now go through `NativePath`;
+the build-timestamp test tolerates a second boundary between its two clock
+reads.  Blaise defects the run exposed (x86-64 built-in substitution,
+`TStringList.Text` and CR LF, the Windows trust store) are listed under
+<<blaise-gaps>>.
