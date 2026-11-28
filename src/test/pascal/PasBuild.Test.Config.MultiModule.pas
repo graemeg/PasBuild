@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Config.MultiModule;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config;
 
@@ -116,7 +114,7 @@ begin
     AssertEquals('Packaging should be pom', Ord(ptPom), Ord(Config.BuildConfig.ProjectType));
     AssertEquals('Project name should match', 'TestAggregator', Config.Name);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -129,7 +127,7 @@ begin
     AssertEquals('Packaging should be library', Ord(ptLibrary), Ord(Config.BuildConfig.ProjectType));
     AssertEquals('Project name should match', 'TestLibrary', Config.Name);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -142,7 +140,7 @@ begin
     AssertEquals('Packaging should be application', Ord(ptApplication), Ord(Config.BuildConfig.ProjectType));
     AssertEquals('Project name should match', 'TestApplication', Config.Name);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -155,7 +153,7 @@ begin
     AssertEquals('Default packaging should be application', Ord(ptApplication), Ord(Config.BuildConfig.ProjectType));
     AssertEquals('Project name should match', 'TestDefault', Config.Name);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -168,7 +166,7 @@ begin
     AssertEquals('Old projectType should still work', Ord(ptLibrary), Ord(Config.BuildConfig.ProjectType));
     AssertEquals('Project name should match', 'TestBackwardCompat', Config.Name);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -188,7 +186,7 @@ begin
 
   AssertTrue('Invalid packaging value should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 { TTestParseModules }
@@ -207,7 +205,7 @@ begin
   try
     AssertEquals('Modules list should be empty', 0, Config.Modules.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -230,7 +228,7 @@ begin
     AssertEquals('First module should match', 'module1', Config.Modules[0]);
     AssertEquals('Second module should match', 'module2', Config.Modules[1]);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -254,13 +252,13 @@ begin
     on E: EProjectConfigError do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error message should mention modules', Pos('modules', LowerCase(E.Message)) > 0);
+      AssertTrue('Error message should mention modules', Pos('modules', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('POM without modules should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestValidatePackagingRules.TestValidatePomForbidsMainSource;
@@ -276,13 +274,13 @@ begin
     on E: EProjectConfigError do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error message should mention mainSource', Pos('mainSource', E.Message) > 0);
+      AssertTrue('Error message should mention mainSource', Pos('mainSource', E.Message) >= 0);
     end;
   end;
 
   AssertTrue('POM with mainSource should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestValidatePackagingRules.TestValidateLibraryForbidsAggregatorModules;
@@ -298,13 +296,13 @@ begin
     on E: EProjectConfigError do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error message should mention aggregator', Pos('aggregator', LowerCase(E.Message)) > 0);
+      AssertTrue('Error message should mention aggregator', Pos('aggregator', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Library with modules should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestValidatePackagingRules.TestValidateApplicationForbidsAggregatorModules;
@@ -320,13 +318,13 @@ begin
     on E: EProjectConfigError do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error message should mention aggregator', Pos('aggregator', LowerCase(E.Message)) > 0);
+      AssertTrue('Error message should mention aggregator', Pos('aggregator', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Application with modules should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestValidatePackagingRules.TestValidatePomValid;
@@ -338,7 +336,7 @@ begin
     AssertEquals('Valid POM should load', Ord(ptPom), Ord(Config.BuildConfig.ProjectType));
     AssertTrue('POM should have modules', Config.Modules.Count > 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -351,7 +349,7 @@ begin
     AssertEquals('Valid Library should load', Ord(ptLibrary), Ord(Config.BuildConfig.ProjectType));
     AssertTrue('Library should not have modules', Config.Modules.Count = 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -365,7 +363,7 @@ begin
     AssertTrue('Application should not have modules', Config.Modules.Count = 0);
     AssertTrue('Application should have mainSource', Config.BuildConfig.MainSource <> '');
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -387,7 +385,7 @@ begin
     AssertEquals('Name should be parsed', 'TestModuleNoVersion', Config.Name);
     AssertEquals('Packaging should be library', Ord(ptLibrary), Ord(Config.BuildConfig.ProjectType));
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -405,13 +403,13 @@ begin
     on E: EProjectConfigError do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error should mention version', Pos('version', LowerCase(E.Message)) > 0);
+      AssertTrue('Error should mention version', Pos('version', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Missing version should raise exception for standalone load', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 { TTestParseSourceDirectory }
@@ -430,7 +428,7 @@ begin
     AssertEquals('Default sourceDirectory should be src/main/pascal',
       'src/main/pascal', Config.BuildConfig.SourceDirectory);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -443,7 +441,7 @@ begin
     AssertEquals('Custom sourceDirectory should be dot',
       '.', Config.BuildConfig.SourceDirectory);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -456,7 +454,7 @@ begin
     AssertEquals('Subdir sourceDirectory should be pascal',
       'pascal', Config.BuildConfig.SourceDirectory);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -477,7 +475,7 @@ begin
     AssertEquals('InactiveModules should not contain module1',
       -1, Config.InactiveModules.IndexOf('module1'));
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -491,7 +489,7 @@ begin
     AssertEquals('InactiveModules should not contain module2',
       -1, Config.InactiveModules.IndexOf('module2'));
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -505,7 +503,7 @@ begin
     AssertTrue('InactiveModules should contain module3',
       Config.InactiveModules.IndexOf('module3') >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -519,7 +517,7 @@ begin
     AssertTrue('Modules should still contain module3',
       Config.Modules.IndexOf('module3') >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -533,7 +531,7 @@ begin
     AssertEquals('Modules list should have 3 entries', 3, Config.Modules.Count);
     AssertEquals('InactiveModules list should have 1 entry', 1, Config.InactiveModules.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -553,7 +551,7 @@ begin
     AssertEquals('Default testSourceDirectory should be src/test/pascal',
       'src/test/pascal', Config.TestConfig.SourceDirectory);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -566,7 +564,7 @@ begin
     AssertEquals('Custom testSourceDirectory should be test',
       'test', Config.TestConfig.SourceDirectory);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 

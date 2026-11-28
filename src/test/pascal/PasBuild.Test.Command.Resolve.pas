@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Command.Resolve;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, fpjson, jsonparser,
+  Classes, SysUtils, blaise.testing, Json.Types, Json.Reader,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Command.Resolve,
@@ -84,7 +82,7 @@ implementation
 
 function TTestableResolveCommand.BuildJSON: TJSONObject;
 begin
-  Result := BuildResolveJSON;
+  Result := BuildResolveJSON();
 end;
 
 
@@ -95,16 +93,16 @@ var
   Config: TProjectConfig;
   Command: TResolveCommand;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Command := TResolveCommand.Create(Config, nil);
     try
       AssertEquals('Command name should be resolve', 'resolve', Command.Name);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -114,21 +112,21 @@ var
   Command: TResolveCommand;
   Deps: TBuildCommandList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Command := TResolveCommand.Create(Config, nil);
     try
-      Deps := Command.GetDependencies;
+      Deps := Command.GetDependencies();
       try
         AssertEquals('Resolve should have no dependencies', 0, Deps.Count);
       finally
-        Deps.Free;
+        Deps.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -139,7 +137,7 @@ var
   JSON: TJSONObject;
   Project: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'my-app';
     Config.Version := '1.0.0';
@@ -149,7 +147,7 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('JSON should have project object', JSON.IndexOfName('project') >= 0);
         Project := JSON.Objects['project'];
@@ -159,13 +157,13 @@ begin
         AssertEquals('mainSource', 'myapp.pas', Project.Strings['mainSource']);
         AssertEquals('executableName', 'myapp', Project.Strings['executableName']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -178,33 +176,33 @@ var
   ActiveArr, AvailArr: TJSONArray;
   Profile: TProfile;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
 
     { Add available profiles }
-    Profile := TProfile.Create;
+    Profile := TProfile.Create();
     Profile.Id := 'debug';
     Config.Profiles.Add(Profile);
 
-    Profile := TProfile.Create;
+    Profile := TProfile.Create();
     Profile.Id := 'release';
     Config.Profiles.Add(Profile);
 
-    Profile := TProfile.Create;
+    Profile := TProfile.Create();
     Profile.Id := 'unix';
     Config.Profiles.Add(Profile);
 
     { Set active profiles }
-    Profiles := TStringList.Create;
+    Profiles := TStringList.Create();
     try
       Profiles.Add('unix');
       Profiles.Add('debug');
 
       Command := TTestableResolveCommand.Create(Config, Profiles);
       try
-        JSON := Command.BuildJSON;
+        JSON := Command.BuildJSON();
         try
           { Check active profiles }
           AssertTrue('Should have activeProfiles', JSON.IndexOfName('activeProfiles') >= 0);
@@ -218,16 +216,16 @@ begin
           AvailArr := JSON.Arrays['availableProfiles'];
           AssertEquals('Three available profiles', 3, AvailArr.Count);
         finally
-          JSON.Free;
+          JSON.Free();
         end;
       finally
-        Command.Free;
+        Command.Free();
       end;
     finally
-      Profiles.Free;
+      Profiles.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -239,28 +237,28 @@ var
   JSON: TJSONObject;
   DefinesArr: TJSONArray;
   Profile: TProfile;
-  I: Integer;
+  I: Int;
   HasDebug, HasX11: Boolean;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
     Config.BuildConfig.Defines.Add('X11');
 
     { Add a profile with defines }
-    Profile := TProfile.Create;
+    Profile := TProfile.Create();
     Profile.Id := 'debug';
     Profile.Defines.Add('DEBUG');
     Config.Profiles.Add(Profile);
 
-    Profiles := TStringList.Create;
+    Profiles := TStringList.Create();
     try
       Profiles.Add('debug');
 
       Command := TTestableResolveCommand.Create(Config, Profiles);
       try
-        JSON := Command.BuildJSON;
+        JSON := Command.BuildJSON();
         try
           AssertTrue('Should have defines', JSON.IndexOfName('defines') >= 0);
           DefinesArr := JSON.Arrays['defines'];
@@ -277,16 +275,16 @@ begin
           AssertTrue('Should contain DEBUG define', HasDebug);
           AssertTrue('Should contain X11 define', HasX11);
         finally
-          JSON.Free;
+          JSON.Free();
         end;
       finally
-        Command.Free;
+        Command.Free();
       end;
     finally
-      Profiles.Free;
+      Profiles.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -297,7 +295,7 @@ var
   JSON: TJSONObject;
   UnitArr: TJSONArray;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -307,19 +305,19 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have unitPaths', JSON.IndexOfName('unitPaths') >= 0);
         UnitArr := JSON.Arrays['unitPaths'];
         AssertTrue('Should have at least 2 unit paths', UnitArr.Count >= 2);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -334,10 +332,10 @@ var
   Command: TTestableResolveCommand;
   JSON: TJSONObject;
   UnitArr: TJSONArray;
-  I: Integer;
+  I: Int;
 begin
-  Result := TStringList.Create;
-  Config := TProjectConfig.Create;
+  Result := TStringList.Create();
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -347,20 +345,20 @@ begin
     Config.BuildConfig.ResolvedModuleSourcePaths.Add('/dep/src/main/pascal');
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         UnitArr := JSON.Arrays['unitPaths'];
         for I := 0 to UnitArr.Count - 1 do
           Result.Add(UnitArr.Strings[I]);
         ACommandLine := JSON.Objects['compiler'].Strings['commandLine'];
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -377,9 +375,9 @@ begin
     try
       AssertTrue('the units first', Paths.IndexOf('/dep/target/units') >= 0);
       AssertTrue('then the sources', Paths.IndexOf('/dep/src/main/pascal') > Paths.IndexOf('/dep/target/units'));
-      AssertTrue('in the command line too', Pos('/dep/src/main/pascal', CmdLine) > 0);
+      AssertTrue('in the command line too', Pos('/dep/src/main/pascal', CmdLine) >= 0);
     finally
-      Paths.Free;
+      Paths.Free();
     end;
   finally
     TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
@@ -396,7 +394,7 @@ begin
   try
     AssertTrue(Paths.IndexOf('/dep/src/main/pascal') < 0);
   finally
-    Paths.Free;
+    Paths.Free();
   end;
 end;
 
@@ -406,13 +404,13 @@ var
   Command: TTestableResolveCommand;
   JSON: TJSONObject;
   UnitArr: TJSONArray;
-  I: Integer;
+  I: Int;
   Found: Boolean;
   OutOfTreePath: string;
 begin
   OutOfTreePath := '../../framework/src/main/pascal/corelib';
 
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -421,7 +419,7 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have unitPaths', JSON.IndexOfName('unitPaths') >= 0);
         UnitArr := JSON.Arrays['unitPaths'];
@@ -439,13 +437,13 @@ begin
           Found
         );
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -457,7 +455,7 @@ var
   DepsArr: TJSONArray;
   Dep: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -466,7 +464,7 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have dependencies', JSON.IndexOfName('dependencies') >= 0);
         DepsArr := JSON.Arrays['dependencies'];
@@ -480,13 +478,13 @@ begin
         AssertEquals('Second dep name', 'lib-beta', Dep.Strings['name']);
         AssertEquals('Second dep version', '3.2.1', Dep.Strings['version']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -497,7 +495,7 @@ var
   JSON: TJSONObject;
   Output: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -506,20 +504,20 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have output section', JSON.IndexOfName('output') >= 0);
         Output := JSON.Objects['output'];
         AssertTrue('Output should have directory', Output.IndexOfName('directory') >= 0);
         AssertTrue('Output should have unitDirectory', Output.IndexOfName('unitDirectory') >= 0);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -530,7 +528,7 @@ var
   JSON: TJSONObject;
   TestObj: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -538,19 +536,19 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have test section', JSON.IndexOfName('test') >= 0);
         TestObj := JSON.Objects['test'];
         AssertEquals('Test source', 'TestRunner.pas', TestObj.Strings['testSource']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -561,14 +559,14 @@ var
   JSON: TJSONObject;
   DirsObj: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have directories section', JSON.IndexOfName('directories') >= 0);
         DirsObj := JSON.Objects['directories'];
@@ -577,13 +575,13 @@ begin
         AssertEquals('Default resources', 'src/main/resources', DirsObj.Strings['resources']);
         AssertEquals('Default testResources', 'src/test/resources', DirsObj.Strings['testResources']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -594,7 +592,7 @@ var
   JSON: TJSONObject;
   DirsObj: TJSONObject;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'custom-dirs';
     Config.BuildConfig.ProjectType := ptApplication;
@@ -605,7 +603,7 @@ begin
 
     Command := TTestableResolveCommand.Create(Config, nil);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have directories section', JSON.IndexOfName('directories') >= 0);
         DirsObj := JSON.Objects['directories'];
@@ -614,13 +612,13 @@ begin
         AssertEquals('Custom resources', 'res', DirsObj.Strings['resources']);
         AssertEquals('Custom testResources', 'test-res', DirsObj.Strings['testResources']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -628,22 +626,22 @@ procedure TTestResolveCommandSingle.TestExecuteReturnsZero;
 var
   Config: TProjectConfig;
   Command: TResolveCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'test-app';
     Config.BuildConfig.ProjectType := ptApplication;
 
     Command := TResolveCommand.Create(Config, nil);
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Execute should return 0', 0, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -655,18 +653,14 @@ var
   Metadata: TArtifactMetadata;
   DepArray: TMetadataDependencyArray;
   UnitsDir, DummyFile: string;
-  F: TextFile;
 begin
   FRepo.EnsureDirectoryStructure(AName, AVersion, FTargetId);
   UnitsDir := FRepo.GetUnitsPath(AName, AVersion, FTargetId);
   DummyFile := IncludeTrailingPathDelimiter(UnitsDir) + AName + '.ppu';
-  AssignFile(F, DummyFile);
-  Rewrite(F);
-  WriteLn(F, '// dummy ppu');
-  CloseFile(F);
+  WriteFile(DummyFile, '// dummy ppu' + LineEnding);
 
   SetLength(DepArray, 0);
-  Metadata := TArtifactMetadata.Create;
+  Metadata := TArtifactMetadata.Create();
   try
     Metadata.Name := AName;
     Metadata.Version := AVersion;
@@ -675,11 +669,11 @@ begin
     Metadata.CompilerVersion := '3.2.2';
     Metadata.TargetCPU := 'x86_64';
     Metadata.TargetOS := 'linux';
-    Metadata.Timestamp := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+    Metadata.Timestamp := TUtils.LocalTimestamp();
     Metadata.Dependencies := DepArray;
     FRepo.WriteMetadata(AName, AVersion, FTargetId, Metadata);
   finally
-    Metadata.Free;
+    Metadata.Free();
   end;
 end;
 
@@ -701,17 +695,17 @@ end;
 
 procedure TTestResolveCommandMulti.SetUp;
 begin
-  inherited SetUp;
-  FTargetId := TUtils.GetTargetQuadruplet;
-  FRepo := TLocalRepository.Create;
+  inherited SetUp();
+  FTargetId := TUtils.GetTargetQuadruplet();
+  FRepo := TLocalRepository.Create();
   InstallMockArtifact('some-ext', '2.0.0');
 end;
 
 procedure TTestResolveCommandMulti.TearDown;
 begin
   CleanupMockArtifact('some-ext', '2.0.0');
-  FRepo.Free;
-  inherited TearDown;
+  FRepo.Free();
+  inherited TearDown();
 end;
 
 function TTestResolveCommandMulti.BuildThreeModuleRegistry: TModuleRegistry;
@@ -720,29 +714,29 @@ var
   Module: TModuleInfo;
   Config: TProjectConfig;
 begin
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
 
   { lib-core: library, no deps }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'lib-core';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptLibrary;
   Config.BuildConfig.SourceDirectory := 'src/main/pascal';
   Config.BuildConfig.OutputDirectory := 'target';
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'lib-core';
   Module.Path := '/tmp/test-lib-core';
   Module.Config := Config;
   Registry.RegisterModule(Module);
 
   { lib-ui: library, depends on lib-core }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'lib-ui';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptLibrary;
   Config.BuildConfig.SourceDirectory := 'src/main/pascal';
   Config.BuildConfig.OutputDirectory := 'target';
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'lib-ui';
   Module.Path := '/tmp/test-lib-ui';
   Module.Config := Config;
@@ -750,7 +744,7 @@ begin
   Registry.RegisterModule(Module);
 
   { my-app: application, depends on lib-ui + external dep }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'my-app';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptApplication;
@@ -759,7 +753,7 @@ begin
   Config.BuildConfig.SourceDirectory := 'src/main/pascal';
   Config.BuildConfig.OutputDirectory := 'target';
   Config.Dependencies.Add(TDependencyInfo.Create('some-ext', '2.0.0'));
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'my-app';
   Module.Path := '/tmp/test-my-app';
   Module.Config := Config;
@@ -776,8 +770,8 @@ var
   Command: TTestableResolveCommand;
   JSON: TJSONObject;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -785,19 +779,19 @@ begin
 
     Command := TTestableResolveCommand.CreateMultiModule(AggConfig, nil, Registry);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertEquals('projectType should be pom',
           'pom', JSON.Objects['project'].Strings['projectType']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 
@@ -809,8 +803,8 @@ var
   JSON: TJSONObject;
   BuildOrder: TJSONArray;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -818,7 +812,7 @@ begin
 
     Command := TTestableResolveCommand.CreateMultiModule(AggConfig, nil, Registry);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have buildOrder', JSON.IndexOfName('buildOrder') >= 0);
         BuildOrder := JSON.Arrays['buildOrder'];
@@ -828,14 +822,14 @@ begin
         AssertEquals('Second in build order', 'lib-ui', BuildOrder.Strings[1]);
         AssertEquals('Third in build order', 'my-app', BuildOrder.Strings[2]);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 
@@ -847,8 +841,8 @@ var
   JSON: TJSONObject;
   ModulesArr: TJSONArray;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -856,7 +850,7 @@ begin
 
     Command := TTestableResolveCommand.CreateMultiModule(AggConfig, nil, Registry);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         AssertTrue('Should have modules array', JSON.IndexOfName('modules') >= 0);
         ModulesArr := JSON.Arrays['modules'];
@@ -873,14 +867,14 @@ begin
         AssertEquals('Last module type', 'application',
           ModulesArr.Objects[2].Strings['projectType']);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 
@@ -891,8 +885,8 @@ var
   Command: TTestableResolveCommand;
   JSON: TJSONObject;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -900,7 +894,7 @@ begin
 
     Command := TTestableResolveCommand.CreateMultiModule(AggConfig, nil, Registry, 'my-app');
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         { When a specific module is selected, output should be single-module format }
         AssertEquals('Selected module projectType', 'application',
@@ -911,14 +905,14 @@ begin
         AssertTrue('Should not have modules array',
           JSON.IndexOfName('modules') < 0);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 
@@ -927,10 +921,10 @@ var
   AggConfig: TProjectConfig;
   Registry: TModuleRegistry;
   Command: TResolveCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -938,14 +932,14 @@ begin
 
     Command := TResolveCommand.CreateMultiModule(AggConfig, nil, Registry, 'nonexistent');
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Invalid module should return 1', 1, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 
@@ -956,8 +950,8 @@ var
   Command: TTestableResolveCommand;
   JSON: TJSONObject;
 begin
-  AggConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggConfig.Name := 'my-project';
     AggConfig.Version := '1.0.0';
@@ -965,7 +959,7 @@ begin
 
     Command := TTestableResolveCommand.CreateMultiModule(AggConfig, nil, Registry);
     try
-      JSON := Command.BuildJSON;
+      JSON := Command.BuildJSON();
       try
         { Aggregator itself should not have compiler or unitPaths at top level }
         AssertTrue('Aggregator should not have compiler',
@@ -973,14 +967,14 @@ begin
         AssertTrue('Aggregator should not have unitPaths',
           JSON.IndexOfName('unitPaths') < 0);
       finally
-        JSON.Free;
+        JSON.Free();
       end;
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggConfig.Free;
+    Registry.Free();
+    AggConfig.Free();
   end;
 end;
 

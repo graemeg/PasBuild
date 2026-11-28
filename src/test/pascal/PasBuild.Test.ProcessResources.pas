@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.ProcessResources;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry;
+  StrUtils,
+  Classes, SysUtils, blaise.testing;
 
 type
   { Test variable filtering in process-resources }
@@ -46,39 +45,21 @@ type
 implementation
 
 uses
+  PasBuild.Test.Files,
   PasBuild.Types,
   PasBuild.Command.ProcessResources;
 
 procedure DeleteDirRecursive(const ADir: string);
-var
-  SR: TSearchRec;
-  Path: string;
 begin
-  Path := IncludeTrailingPathDelimiter(ADir);
-  if FindFirst(Path + '*', faAnyFile, SR) = 0 then
-  begin
-    try
-      repeat
-        if (SR.Name = '.') or (SR.Name = '..') then
-          Continue;
-        if (SR.Attr and faDirectory) <> 0 then
-          DeleteDirRecursive(Path + SR.Name)
-        else
-          DeleteFile(Path + SR.Name);
-      until FindNext(SR) <> 0;
-    finally
-      FindClose(SR);
-    end;
-  end;
-  RemoveDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 { TTestProcessResourcesFiltering }
 
 procedure TTestProcessResourcesFiltering.SetUp;
 begin
-  FTempSrcDir := GetTempDir + 'pasbuild_test_src_' + IntToStr(GetProcessID) + PathDelim;
-  FTempTargetDir := GetTempDir + 'pasbuild_test_tgt_' + IntToStr(GetProcessID) + PathDelim;
+  FTempSrcDir := GetTempDir() + 'pasbuild_test_src_' + IntToStr(GetProcessID()) + DirectorySeparator;
+  FTempTargetDir := GetTempDir() + 'pasbuild_test_tgt_' + IntToStr(GetProcessID()) + DirectorySeparator;
   ForceDirectories(FTempSrcDir);
   ForceDirectories(FTempTargetDir);
 end;
@@ -97,18 +78,14 @@ var
   ResConfig: TResourcesConfig;
   Cmd: TProcessResourcesCommand;
   InputFile, OutputFile: string;
-  F: TextFile;
-  Line, FileContent: string;
+  FileContent: string;
 begin
   InputFile := FTempSrcDir + 'test.txt';
   OutputFile := FTempTargetDir + 'test.txt';
 
-  AssignFile(F, InputFile);
-  Rewrite(F);
-  Write(F, AContent);
-  CloseFile(F);
+  WriteFile(InputFile, AContent);
 
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'TestProject';
     Config.Version := '1.2.3';
@@ -120,29 +97,18 @@ begin
 
     Cmd := TProcessResourcesCommand.Create(Config, Config.ResourcesConfig, FTempTargetDir);
     try
-      Cmd.Execute;
+      Cmd.Execute();
     finally
-      Cmd.Free;
+      Cmd.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 
   FileContent := '';
+  // The lines, joined without their line breaks
   if FileExists(OutputFile) then
-  begin
-    AssignFile(F, OutputFile);
-    Reset(F);
-    try
-      while not EOF(F) do
-      begin
-        ReadLn(F, Line);
-        FileContent := FileContent + Line;
-      end;
-    finally
-      CloseFile(F);
-    end;
-  end;
+    FileContent := ReplaceAll(ReplaceAll(ReadFile(OutputFile), #13, ''), #10, '');
   Result := FileContent;
 end;
 
@@ -178,8 +144,8 @@ var
 begin
   DateStr := RunFiltering('${build.date}');
   AssertEquals('Date should be 10 characters (yyyy-mm-dd)', 10, Length(DateStr));
-  AssertEquals('Year-month separator should be hyphen', '-', DateStr[5]);
-  AssertEquals('Month-day separator should be hyphen', '-', DateStr[8]);
+  AssertEquals('Year-month separator should be hyphen', Int32(Ord('-')), Int32(DateStr[4]));
+  AssertEquals('Month-day separator should be hyphen', Int32(Ord('-')), Int32(DateStr[7]));
 end;
 
 procedure TTestProcessResourcesFiltering.TestBuildTimeTokenReplaced;
@@ -198,8 +164,8 @@ var
 begin
   TimeStr := RunFiltering('${build.time}');
   AssertEquals('Time should be 8 characters (hh:nn:ss)', 8, Length(TimeStr));
-  AssertEquals('Hour-minute separator should be colon', ':', TimeStr[3]);
-  AssertEquals('Minute-second separator should be colon', ':', TimeStr[6]);
+  AssertEquals('Hour-minute separator should be colon', Int32(Ord(':')), Int32(TimeStr[2]));
+  AssertEquals('Minute-second separator should be colon', Int32(Ord(':')), Int32(TimeStr[5]));
 end;
 
 procedure TTestProcessResourcesFiltering.TestBuildTimestampTokenReplaced;
@@ -218,7 +184,7 @@ var
 begin
   TsStr := RunFiltering('${build.timestamp}');
   AssertEquals('Timestamp should be 19 characters (yyyy-mm-ddThh:nn:ss)', 19, Length(TsStr));
-  AssertEquals('Date-time separator should be T', 'T', TsStr[11]);
+  AssertEquals('Date-time separator should be T', Int32(Ord('T')), Int32(TsStr[10]));
 end;
 
 procedure TTestProcessResourcesFiltering.TestBuildTimestampContainsDateAndTime;
@@ -229,9 +195,9 @@ begin
   DateStr := RunFiltering('${build.date}');
   TimeStr := RunFiltering('${build.time}');
   AssertEquals('Timestamp date part should match ${build.date}',
-    DateStr, Copy(TsStr, 1, 10));
+    DateStr, Copy(TsStr, 0, 10));
   AssertEquals('Timestamp time part should match ${build.time}',
-    TimeStr, Copy(TsStr, 12, 8));
+    TimeStr, Copy(TsStr, 11, 8));
 end;
 
 procedure TTestProcessResourcesFiltering.TestMultipleBuildTokensInOneFile;
@@ -240,9 +206,9 @@ var
 begin
   Output := RunFiltering('date=${build.date} time=${build.time}');
   AssertTrue('Both tokens should be replaced — no literal ${build.date}',
-    Pos('${build.date}', Output) = 0);
+    Pos('${build.date}', Output) < 0);
   AssertTrue('Both tokens should be replaced — no literal ${build.time}',
-    Pos('${build.time}', Output) = 0);
+    Pos('${build.time}', Output) < 0);
 end;
 
 procedure TTestProcessResourcesFiltering.TestUnknownTokenLeftUnchanged;

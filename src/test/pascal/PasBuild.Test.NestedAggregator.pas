@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.NestedAggregator;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.ModuleDiscovery;
 
@@ -60,7 +58,7 @@ begin
     AssertNotNull('app-a should be discovered',
       Registry.FindModuleByName('app-a'));
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -73,7 +71,7 @@ begin
     AssertEquals('Should discover 3 modules (lib-core, sub-agg, app-a)',
       3, Registry.Modules.Count);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -91,7 +89,7 @@ begin
     AssertTrue('sub-agg should be ptPom',
       SubAgg.Config.BuildConfig.ProjectType = ptPom);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -109,7 +107,7 @@ begin
     AssertNotNull('leaf-lib should be discovered',
       Registry.FindModuleByName('leaf-lib'));
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -122,7 +120,7 @@ begin
     AssertEquals('Should discover 3 modules (mid-agg, inner-agg, leaf-lib)',
       3, Registry.Modules.Count);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -140,7 +138,7 @@ begin
     AssertEquals('leaf-lib should inherit version 4.0.0 through two levels',
       '4.0.0', LeafLib.Config.Version);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -158,7 +156,7 @@ begin
     AssertEquals('sub-agg should inherit version 4.0.0',
       '4.0.0', SubAgg.Config.Version);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -178,15 +176,15 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Error should mention circular or cycle',
-        (Pos('circular', LowerCase(E.Message)) > 0) or
-        (Pos('cycle', LowerCase(E.Message)) > 0));
+        (Pos('circular', LowerCase(E.Message)) >= 0) or
+        (Pos('cycle', LowerCase(E.Message)) >= 0));
     end;
   end;
 
   AssertTrue('Circular aggregator reference should raise exception',
     ExceptionRaised);
   if Assigned(Registry) then
-    Registry.Free;
+    Registry.Free();
 end;
 
 procedure TTestNestedDiscovery.TestNestedWithCrosslevelDependencies;
@@ -205,22 +203,22 @@ begin
     AssertEquals('demo-app should depend on lib-core',
       'lib-core', DemoApp.Dependencies[0]);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
 procedure TTestNestedDiscovery.TestNestedBuildOrderWithDependencies;
 var
   Registry: TModuleRegistry;
-  BuildOrder: TList;
-  LibCoreIdx, DemoAppIdx: Integer;
-  I: Integer;
+  BuildOrder: TList<TModuleInfo>;
+  LibCoreIdx, DemoAppIdx: Int;
+  I: Int;
 begin
   { Build order should place lib-core before demo-app }
   Registry := TModuleDiscoverer.DiscoverModules(
     GetFixturePath('nested-with-deps'));
   try
-    BuildOrder := Registry.GetBuildOrder;
+    BuildOrder := Registry.GetBuildOrder();
     try
       LibCoreIdx := -1;
       DemoAppIdx := -1;
@@ -237,10 +235,10 @@ begin
       AssertTrue('lib-core should come before demo-app in build order',
         LibCoreIdx < DemoAppIdx);
     finally
-      BuildOrder.Free;
+      BuildOrder.Free();
     end;
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 

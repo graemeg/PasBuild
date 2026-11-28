@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Config.ProjectMetadata;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config;
 
@@ -71,7 +69,7 @@ begin
     AssertEquals('Description parsed',
       'Cross-platform GUI toolkit for Free Pascal', Config.Description);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -83,7 +81,7 @@ begin
   try
     AssertEquals('Description default empty', '', Config.Description);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -105,7 +103,7 @@ begin
     AssertTrue('Has cross-platform keyword',
       Config.Keywords.IndexOf('cross-platform') >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -117,7 +115,7 @@ begin
   try
     AssertEquals('Three keywords', 3, Config.Keywords.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -129,7 +127,7 @@ begin
   try
     AssertEquals('No keywords', 0, Config.Keywords.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -153,7 +151,7 @@ begin
       Config.Repositories[0].Url);
     AssertEquals('Second id', 'central', Config.Repositories[1].Id);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -168,7 +166,7 @@ begin
     AssertEquals('Second repo is central',
       'central', Config.Repositories[1].Id);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -180,7 +178,7 @@ begin
   try
     AssertEquals('No repositories', 0, Config.Repositories.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -205,7 +203,7 @@ begin
     AssertEquals('Repositories count', 1, Config.Repositories.Count);
     AssertEquals('Repository id', 'internal', Config.Repositories[0].Id);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 

@@ -13,6 +13,7 @@ unit PasBuild.Command.Publish;
 interface
 
 uses
+  StrUtils,
   IO.Files,
   Classes, SysUtils,
   PasBuild.Types,
@@ -206,9 +207,7 @@ static function TPublishCommand.IsSnapshotVersion(const AVersion: string): Boole
 const
   SUFFIX = '-SNAPSHOT';
 begin
-  Result := (Length(AVersion) > Length(SUFFIX)) and
-    SameText(Copy(AVersion, Length(AVersion) - Length(SUFFIX) + 1,
-      Length(SUFFIX)), SUFFIX);
+  Result := (Length(AVersion) > Length(SUFFIX)) and EndsText(SUFFIX, AVersion);
 end;
 
 static function TPublishCommand.IsVersionPublished(
@@ -565,7 +564,7 @@ var
 begin
   Result := nil;
   Base := ARegistryUrl;
-  if (Base <> '') and (Base[Length(Base)] <> '/') then
+  if (Base <> '') and not EndsStr('/', Base) then
     Base := Base + '/';
   Url := Base + 'packages/' + TRegistryManager.GetNamePrefix(Config.Name) +
     '/' + Config.Name + '/package.xml';

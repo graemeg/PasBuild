@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Plugin;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.CLI,
   PasBuild.Types,
   PasBuild.Plugin;
@@ -72,88 +70,56 @@ type
 implementation
 
 uses
+  PasBuild.Test.Files,
   {$IFDEF UNIX}
-  BaseUnix,
+  IO.Files,
   {$ENDIF}
   PasBuild.Command,
   PasBuild.Command.Compile,
   PasBuild.Command.Reactor;
 
 { Helper to recursively delete a directory }
-procedure RemoveDir(const ADir: string);
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
+procedure RemoveDirTree(const ADir: string);
 begin
-  if not DirectoryExists(ADir) then
-    Exit;
-
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
-        FullPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-        if (SearchRec.Attr and faDirectory) <> 0 then
-          RemoveDir(FullPath)
-        else
-          DeleteFile(FullPath);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  RmDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 { TTestPluginDiscovery }
 
 procedure TTestPluginDiscovery.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir) + 'pasbuild-test-plugin-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-test-plugin-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
 procedure TTestPluginDiscovery.TearDown;
 begin
-  RemoveDir(FTempDir);
+  RemoveDirTree(FTempDir);
 end;
 
 procedure TTestPluginDiscovery.CreateMockPlugin(const ADir, AName: string);
 var
   PluginPath: string;
-  F: TextFile;
 begin
   ForceDirectories(ADir);
   PluginPath := IncludeTrailingPathDelimiter(ADir) + AName;
-  AssignFile(F, PluginPath);
-  Rewrite(F);
-  WriteLn(F, '#!/bin/sh');
-  WriteLn(F, 'echo "mock plugin"');
-  CloseFile(F);
+  WriteFile(PluginPath, '#!/bin/sh' + LineEnding + 'echo "mock plugin"' + LineEnding);
   {$IFDEF UNIX}
-  FpChmod(PluginPath, &755);
+  SetPermissions(PluginPath, &755);
   {$ENDIF}
 end;
 
 procedure TTestPluginDiscovery.CreateMockPluginWithPhase(const ADir, AName, APhase: string);
 var
   PluginPath: string;
-  F: TextFile;
 begin
   ForceDirectories(ADir);
   PluginPath := IncludeTrailingPathDelimiter(ADir) + AName;
-  AssignFile(F, PluginPath);
-  Rewrite(F);
-  WriteLn(F, '#!/bin/sh');
-  WriteLn(F, 'case "$1" in');
-  WriteLn(F, '  --pasbuild-phase) echo "' + APhase + '"; exit 0 ;;');
-  WriteLn(F, 'esac');
-  WriteLn(F, 'echo "mock plugin executed"');
-  CloseFile(F);
+  WriteFile(PluginPath, '#!/bin/sh' + LineEnding + 'case "$1" in' + LineEnding +
+    '  --pasbuild-phase) echo "' + APhase + '"; exit 0 ;;' + LineEnding +
+    'esac' + LineEnding + 'echo "mock plugin executed"' + LineEnding);
   {$IFDEF UNIX}
-  FpChmod(PluginPath, &755);
+  SetPermissions(PluginPath, &755);
   {$ENDIF}
 end;
 
@@ -162,7 +128,7 @@ var
   Result: string;
   SavedDir: string;
 begin
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   try
     SetCurrentDir(FTempDir);
     Result := TPluginDiscovery.DiscoverPlugin('nonexistent-plugin-xyz');
@@ -181,13 +147,13 @@ begin
   PluginsDir := IncludeTrailingPathDelimiter(FTempDir) + 'plugins';
   CreateMockPlugin(PluginsDir, 'pasbuild-testgoal');
 
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   try
     SetCurrentDir(FTempDir);
     Result := TPluginDiscovery.DiscoverPlugin('testgoal');
     AssertTrue('Should find plugin in project plugins dir', Result <> '');
     AssertTrue('Path should contain plugins directory',
-      Pos('plugins', Result) > 0);
+      Pos('plugins', Result) >= 0);
   finally
     SetCurrentDir(SavedDir);
   end;
@@ -198,16 +164,16 @@ var
   Plugins: TStringList;
   SavedDir: string;
 begin
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   try
     SetCurrentDir(FTempDir);
-    Plugins := TPluginDiscovery.DiscoverAllPlugins;
+    Plugins := TPluginDiscovery.DiscoverAllPlugins();
     try
       // May find plugins from user dir, but project dir should be empty
       // This test just verifies the method doesn't crash
       AssertTrue('Should return a valid list', Plugins <> nil);
     finally
-      Plugins.Free;
+      Plugins.Free();
     end;
   finally
     SetCurrentDir(SavedDir);
@@ -224,16 +190,16 @@ begin
   CreateMockPlugin(PluginsDir, 'pasbuild-alpha');
   CreateMockPlugin(PluginsDir, 'pasbuild-beta');
 
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   try
     SetCurrentDir(FTempDir);
-    Plugins := TPluginDiscovery.DiscoverAllPlugins;
+    Plugins := TPluginDiscovery.DiscoverAllPlugins();
     try
       AssertTrue('Should find at least 2 plugins', Plugins.Count >= 2);
       AssertTrue('Should find alpha', Plugins.IndexOf('alpha') >= 0);
       AssertTrue('Should find beta', Plugins.IndexOf('beta') >= 0);
     finally
-      Plugins.Free;
+      Plugins.Free();
     end;
   finally
     SetCurrentDir(SavedDir);
@@ -245,15 +211,15 @@ var
   PluginsDir: string;
   Plugins: TStringList;
   SavedDir: string;
-  Count, I: Integer;
+  Count, I: Int;
 begin
   PluginsDir := IncludeTrailingPathDelimiter(FTempDir) + 'plugins';
   CreateMockPlugin(PluginsDir, 'pasbuild-duptest');
 
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   try
     SetCurrentDir(FTempDir);
-    Plugins := TPluginDiscovery.DiscoverAllPlugins;
+    Plugins := TPluginDiscovery.DiscoverAllPlugins();
     try
       Count := 0;
       for I := 0 to Plugins.Count - 1 do
@@ -261,7 +227,7 @@ begin
           Inc(Count);
       AssertEquals('Should have exactly one entry for duptest', 1, Count);
     finally
-      Plugins.Free;
+      Plugins.Free();
     end;
   finally
     SetCurrentDir(SavedDir);
@@ -272,32 +238,26 @@ end;
 
 procedure TTestPluginPhaseQuery.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir) + 'pasbuild-test-phase-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-test-phase-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
 procedure TTestPluginPhaseQuery.TearDown;
 begin
-  RemoveDir(FTempDir);
+  RemoveDirTree(FTempDir);
 end;
 
 procedure TTestPluginPhaseQuery.CreateMockPluginWithPhase(const ADir, AName, APhase: string);
 var
   PluginPath: string;
-  F: TextFile;
 begin
   ForceDirectories(ADir);
   PluginPath := IncludeTrailingPathDelimiter(ADir) + AName;
-  AssignFile(F, PluginPath);
-  Rewrite(F);
-  WriteLn(F, '#!/bin/sh');
-  WriteLn(F, 'case "$1" in');
-  WriteLn(F, '  --pasbuild-phase) echo "' + APhase + '"; exit 0 ;;');
-  WriteLn(F, 'esac');
-  WriteLn(F, 'echo "executed"');
-  CloseFile(F);
+  WriteFile(PluginPath, '#!/bin/sh' + LineEnding + 'case "$1" in' + LineEnding +
+    '  --pasbuild-phase) echo "' + APhase + '"; exit 0 ;;' + LineEnding +
+    'esac' + LineEnding + 'echo "executed"' + LineEnding);
   {$IFDEF UNIX}
-  FpChmod(PluginPath, &755);
+  SetPermissions(PluginPath, &755);
   {$ENDIF}
 end;
 
@@ -370,16 +330,16 @@ end;
 
 procedure TTestPluginCommand.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-project';
   FConfig.Version := '1.0.0';
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
 end;
 
 procedure TTestPluginCommand.TearDown;
 begin
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 end;
 
 procedure TTestPluginCommand.TestPluginCommandGetName;
@@ -390,7 +350,7 @@ begin
   try
     AssertEquals('Name should be the goal name', 'hello', Cmd.Name);
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 
@@ -401,16 +361,16 @@ var
 begin
   Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello', bgCompile);
   try
-    Deps := Cmd.GetDependencies;
+    Deps := Cmd.GetDependencies();
     try
       AssertEquals('Should have one dependency', 1, Deps.Count);
       AssertEquals('Dependency should be compile', 'compile', Deps[0].Name);
     finally
-      Deps[0].Free;
-      Deps.Free;
+      Deps[0].Free();
+      Deps.Free();
     end;
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 
@@ -421,24 +381,24 @@ var
   Registry: TModuleRegistry;
 begin
   FConfig.BuildConfig.ProjectType := ptPom;
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
   try
     Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello',
       bgCompile, Registry);
     try
-      Deps := Cmd.GetDependencies;
+      Deps := Cmd.GetDependencies();
       try
         AssertEquals('Pom project should have one dependency', 1, Deps.Count);
         AssertEquals('Pom dependency should be reactor-compile', 'reactor-compile', Deps[0].Name);
       finally
-        Deps[0].Free;
-        Deps.Free;
+        Deps[0].Free();
+        Deps.Free();
       end;
     finally
-      Cmd.Free;
+      Cmd.Free();
     end;
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -449,14 +409,14 @@ var
 begin
   Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello', bgUnknown);
   try
-    Deps := Cmd.GetDependencies;
+    Deps := Cmd.GetDependencies();
     try
       AssertEquals('Should have no dependencies for bgUnknown', 0, Deps.Count);
     finally
-      Deps.Free;
+      Deps.Free();
     end;
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 

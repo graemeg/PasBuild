@@ -13,6 +13,7 @@ unit PasBuild.Remote.Registry;
 interface
 
 uses
+  StrUtils,
   Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Settings;
@@ -97,7 +98,7 @@ var
   Base: string;
 begin
   Base := ABaseUrl;
-  if (Length(Base) > 0) and (Base[Length(Base)] <> '/') then
+  if (Length(Base) > 0) and not EndsStr('/', Base) then
     Base := Base + '/';
   Result := Base + 'packages/' + GetNamePrefix(AName) + '/' + AName + '/' +
     AVersion + '.xml';

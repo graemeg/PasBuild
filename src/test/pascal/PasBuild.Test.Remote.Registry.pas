@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Remote.Registry;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Settings,
   PasBuild.Remote.Registry;
@@ -110,17 +108,17 @@ var
 begin
   Manager := TRegistryManager.Create(nil, nil, '');
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       AssertEquals('Should have default registry', 1, Repos.Count);
       AssertEquals('Default id', 'central', Repos[0].Id);
       AssertTrue('Default URL is HTTPS',
-        Pos('https://', Repos[0].Url) = 1);
+        Pos('https://', Repos[0].Url) = 0);
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
+    Manager.Free();
   end;
 end;
 
@@ -131,26 +129,25 @@ var
   Settings: TSettings;
   Repos: TRepositoryList;
 begin
-  ProjectRepos := TRepositoryList.Create;
-  ProjectRepos.FreeObjects := True;
+  ProjectRepos := TRepositoryList.Create();
   ProjectRepos.Add(TRepositoryInfo.Create('project-repo', 'https://project.example.com/'));
 
-  Settings := TSettings.Create;
+  Settings := TSettings.Create();
   Settings.Repositories.Add(TRepositoryInfo.Create('settings-repo', 'https://settings.example.com/'));
 
   Manager := TRegistryManager.Create(ProjectRepos, Settings, 'https://env.example.com/');
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       AssertEquals('Project repos take precedence', 1, Repos.Count);
       AssertEquals('Project repo id', 'project-repo', Repos[0].Id);
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
-    Settings.Free;
-    ProjectRepos.Free;
+    Manager.Free();
+    Settings.Free();
+    ProjectRepos.Free();
   end;
 end;
 
@@ -160,21 +157,21 @@ var
   Settings: TSettings;
   Repos: TRepositoryList;
 begin
-  Settings := TSettings.Create;
+  Settings := TSettings.Create();
   Settings.Repositories.Add(TRepositoryInfo.Create('settings-repo', 'https://settings.example.com/'));
 
   Manager := TRegistryManager.Create(nil, Settings, '');
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       AssertEquals('Settings repos used', 1, Repos.Count);
       AssertEquals('Settings repo id', 'settings-repo', Repos[0].Id);
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
-    Settings.Free;
+    Manager.Free();
+    Settings.Free();
   end;
 end;
 
@@ -184,20 +181,20 @@ var
   Settings: TSettings;
   Repos: TRepositoryList;
 begin
-  Settings := TSettings.Create;
+  Settings := TSettings.Create();
   Manager := TRegistryManager.Create(nil, Settings, 'https://env.example.com/');
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       AssertEquals('Env var creates one repo', 1, Repos.Count);
       AssertEquals('Env var id', 'env', Repos[0].Id);
       AssertEquals('Env var url', 'https://env.example.com/', Repos[0].Url);
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
-    Settings.Free;
+    Manager.Free();
+    Settings.Free();
   end;
 end;
 
@@ -208,26 +205,25 @@ var
   Settings: TSettings;
   Repos: TRepositoryList;
 begin
-  ProjectRepos := TRepositoryList.Create;
-  ProjectRepos.FreeObjects := True;
+  ProjectRepos := TRepositoryList.Create();
   ProjectRepos.Add(TRepositoryInfo.Create('custom', 'https://custom.example.com/'));
 
-  Settings := TSettings.Create;
+  Settings := TSettings.Create();
   Settings.Repositories.Add(TRepositoryInfo.Create('settings-repo', 'https://settings.example.com/'));
 
   Manager := TRegistryManager.Create(ProjectRepos, Settings, 'https://env.example.com/');
   try
-    Repos := Manager.GetEffectiveRepositories;
+    Repos := Manager.GetEffectiveRepositories();
     try
       AssertEquals('Project overrides all', 1, Repos.Count);
       AssertEquals('Custom repo', 'custom', Repos[0].Id);
     finally
-      Repos.Free;
+      Repos.Free();
     end;
   finally
-    Manager.Free;
-    Settings.Free;
-    ProjectRepos.Free;
+    Manager.Free();
+    Settings.Free();
+    ProjectRepos.Free();
   end;
 end;
 

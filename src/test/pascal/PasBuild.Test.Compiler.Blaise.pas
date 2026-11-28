@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Compiler.Blaise;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Compiler.Blaise;
 
 type
@@ -26,6 +24,7 @@ type
     procedure TestVersionFromBannerTakesTheVersionNumber;
     procedure TestVersionFromBannerWithoutVersionHasNoSpaces;
     procedure TestTargetIsTheHost;
+    procedure TestSourceDirectoryIsSearchedFirst;
   end;
 
 implementation
@@ -47,15 +46,54 @@ end;
 { Blaise compiles for the machine it runs on, as PasBuild does; the names
   match FPC's, so artifacts of both compilers sort alike. }
 procedure TTestBlaiseBackendIdentity.TestTargetIsTheHost;
+const
+  { FPC's names for the machine this test runs on }
+  {$IFDEF CPUAARCH64}
+  ExpectedCPU = 'aarch64';
+  {$ELSE}
+  ExpectedCPU = 'x86_64';
+  {$ENDIF}
+  {$IFDEF DARWIN}
+  ExpectedOS = 'darwin';
+  {$ELSE}
+  {$IFDEF FREEBSD}
+  ExpectedOS = 'freebsd';
+  {$ELSE}
+  {$IFDEF WINDOWS}
+  ExpectedOS = 'win64';
+  {$ELSE}
+  ExpectedOS = 'linux';
+  {$ENDIF}
+  {$ENDIF}
+  {$ENDIF}
 var
   B: TBlaiseBackend;
 begin
   B := TBlaiseBackend.Create('blaise');
   try
-    AssertEquals('cpu', LowerCase({$I %FPCTARGETCPU%}), B.GetTargetCPU);
-    AssertEquals('os', LowerCase({$I %FPCTARGETOS%}), B.GetTargetOS);
+    AssertEquals('cpu', ExpectedCPU, B.GetTargetCPU());
+    AssertEquals('os', ExpectedOS, B.GetTargetOS());
   finally
-    B.Free;
+    B.Free();
+  end;
+end;
+
+{ FPC looks for units in the program's own directory before the -Fu paths;
+  Blaise searches only its --unit-path list, in order.  A test program
+  whose units share names with files in the main sources (PasBuild's own
+  src/main/pascal/PasBuild.Test.*.pas) must find its own. }
+procedure TTestBlaiseBackendIdentity.TestSourceDirectoryIsSearchedFirst;
+var
+  B: TBlaiseBackend;
+begin
+  B := TBlaiseBackend.Create('blaise');
+  try
+    AssertEquals('--source src/test/pascal/TestRunner.pas --unit-path src/test/pascal',
+      B.SourceFlag('src/test/pascal/TestRunner.pas'));
+    AssertEquals('no directory, no extra path', '--source Main.pas',
+      B.SourceFlag('Main.pas'));
+  finally
+    B.Free();
   end;
 end;
 

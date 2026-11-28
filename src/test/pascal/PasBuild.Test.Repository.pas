@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.Repository;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  StrUtils,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Repository;
 
 type
@@ -86,58 +85,37 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 { Helper: recursively remove a directory }
 procedure RemoveDirRecursive(const ADir: string);
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
 begin
-  if not DirectoryExists(ADir) then
-    Exit;
-
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FullPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-            RemoveDirRecursive(FullPath)
-          else
-            DeleteFile(FullPath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-
-  RemoveDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 { TTestRepositoryPaths }
 
 procedure TTestRepositoryPaths.SetUp;
 begin
-  FRepo := TLocalRepository.Create;
+  FRepo := TLocalRepository.Create();
 end;
 
 procedure TTestRepositoryPaths.TearDown;
 begin
-  FRepo.Free;
+  FRepo.Free();
 end;
 
 procedure TTestRepositoryPaths.TestGetRepositoryRoot;
 var
   Root: string;
 begin
-  Root := TLocalRepository.GetDefaultRoot;
+  Root := TLocalRepository.GetDefaultRoot();
   AssertTrue('Repository root should not be empty', Root <> '');
   AssertTrue('Repository root should end with "repository"',
-    Copy(Root, Length(Root) - Length('repository') + 1, MaxInt) = 'repository');
+    EndsStr('repository', Root));
   AssertTrue('Repository root should contain .pasbuild',
-    Pos('.pasbuild', Root) > 0);
+    Pos('.pasbuild', Root) >= 0);
 end;
 
 procedure TTestRepositoryPaths.TestGetArtifactPath;
@@ -145,9 +123,9 @@ var
   Path: string;
 begin
   Path := FRepo.GetArtifactPath('my-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
-  AssertTrue('Artifact path should contain name', Pos('my-lib', Path) > 0);
-  AssertTrue('Artifact path should contain version', Pos('1.0.0', Path) > 0);
-  AssertTrue('Artifact path should contain target id', Pos('fpc-x86_64-linux-3.2.2', Path) > 0);
+  AssertTrue('Artifact path should contain name', Pos('my-lib', Path) >= 0);
+  AssertTrue('Artifact path should contain version', Pos('1.0.0', Path) >= 0);
+  AssertTrue('Artifact path should contain target id', Pos('fpc-x86_64-linux-3.2.2', Path) >= 0);
 end;
 
 procedure TTestRepositoryPaths.TestGetUnitsPath;
@@ -156,7 +134,7 @@ var
 begin
   Path := FRepo.GetUnitsPath('my-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
   AssertTrue('Units path should end with "units"',
-    Copy(Path, Length(Path) - Length('units') + 1, MaxInt) = 'units');
+    EndsStr('units', Path));
 end;
 
 procedure TTestRepositoryPaths.TestGetMetadataPath;
@@ -165,7 +143,7 @@ var
 begin
   Path := FRepo.GetMetadataPath('my-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
   AssertTrue('Metadata path should end with "metadata.xml"',
-    Copy(Path, Length(Path) - Length('metadata.xml') + 1, MaxInt) = 'metadata.xml');
+    EndsStr('metadata.xml', Path));
 end;
 
 { TTestRepositoryDirectories }
@@ -178,15 +156,15 @@ end;
 procedure TTestRepositoryDirectories.SetUp;
 begin
   // Use a test-specific directory under target/ to avoid polluting the real repo
-  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir) + 'test-repo';
-  CleanTestDir;
-  FRepo := TLocalRepository.Create;
+  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir()) + 'test-repo';
+  CleanTestDir();
+  FRepo := TLocalRepository.Create();
 end;
 
 procedure TTestRepositoryDirectories.TearDown;
 begin
-  FRepo.Free;
-  CleanTestDir;
+  FRepo.Free();
+  CleanTestDir();
 end;
 
 procedure TTestRepositoryDirectories.TestEnsureDirectoryStructure;
@@ -208,17 +186,13 @@ end;
 procedure TTestRepositoryDirectories.TestArtifactExistsTrueWhenPresent;
 var
   ArtifactDir, MetadataFile: string;
-  F: TextFile;
 begin
   // Create the artifact directory structure with metadata.xml
   ArtifactDir := FRepo.GetArtifactPath('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
   ForceDirectories(ArtifactDir);
   MetadataFile := FRepo.GetMetadataPath('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
-  AssignFile(F, MetadataFile);
-  Rewrite(F);
-  WriteLn(F, '<artifact></artifact>');
-  CloseFile(F);
+  WriteFile(MetadataFile, '<artifact></artifact>' + LineEnding);
 
   AssertTrue('Artifact should exist when directory and metadata present',
     FRepo.ArtifactExists('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2'));
@@ -232,7 +206,7 @@ begin
   try
     AssertEquals('Should have no targets for missing artifact', 0, Targets.Count);
   finally
-    Targets.Free;
+    Targets.Free();
   end;
 end;
 
@@ -251,7 +225,7 @@ begin
   try
     AssertEquals('Should find two targets', 2, Targets.Count);
   finally
-    Targets.Free;
+    Targets.Free();
   end;
 end;
 
@@ -264,15 +238,15 @@ end;
 
 procedure TTestRepositoryMetadata.SetUp;
 begin
-  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir) + 'test-repo';
-  CleanTestDir;
-  FRepo := TLocalRepository.Create;
+  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir()) + 'test-repo';
+  CleanTestDir();
+  FRepo := TLocalRepository.Create();
 end;
 
 procedure TTestRepositoryMetadata.TearDown;
 begin
-  FRepo.Free;
-  CleanTestDir;
+  FRepo.Free();
+  CleanTestDir();
 end;
 
 procedure TTestRepositoryMetadata.TestWriteAndReadMetadataNoDeps;
@@ -282,7 +256,7 @@ begin
   // Create directory structure first
   FRepo.EnsureDirectoryStructure('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
-  Written := TArtifactMetadata.Create;
+  Written := TArtifactMetadata.Create();
   try
     Written.Name := 'test-lib';
     Written.Version := '1.0.0';
@@ -295,7 +269,7 @@ begin
 
     FRepo.WriteMetadata('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2', Written);
   finally
-    Written.Free;
+    Written.Free();
   end;
 
   Read := FRepo.ReadMetadata('test-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
@@ -310,7 +284,7 @@ begin
     AssertEquals('Timestamp should match', '2026-02-12T14:30:00', Read.Timestamp);
     AssertEquals('Should have no dependencies', 0, Length(Read.Dependencies));
   finally
-    Read.Free;
+    Read.Free();
   end;
 end;
 
@@ -321,7 +295,7 @@ var
 begin
   FRepo.EnsureDirectoryStructure('ui-lib', '2.0.0', 'fpc-x86_64-linux-3.2.2');
 
-  Written := TArtifactMetadata.Create;
+  Written := TArtifactMetadata.Create();
   try
     Written.Name := 'ui-lib';
     Written.Version := '2.0.0';
@@ -341,7 +315,7 @@ begin
 
     FRepo.WriteMetadata('ui-lib', '2.0.0', 'fpc-x86_64-linux-3.2.2', Written);
   finally
-    Written.Free;
+    Written.Free();
   end;
 
   Read := FRepo.ReadMetadata('ui-lib', '2.0.0', 'fpc-x86_64-linux-3.2.2');
@@ -352,7 +326,7 @@ begin
     AssertEquals('Second dep name', 'utils-lib', Read.Dependencies[1].Name);
     AssertEquals('Second dep version', '3.1.0', Read.Dependencies[1].Version);
   finally
-    Read.Free;
+    Read.Free();
   end;
 end;
 
@@ -362,12 +336,12 @@ var
 begin
   ExceptionRaised := False;
   try
-    FRepo.ReadMetadata('nonexistent', '1.0.0', 'fpc-x86_64-linux-3.2.2').Free;
+    FRepo.ReadMetadata('nonexistent', '1.0.0', 'fpc-x86_64-linux-3.2.2').Free();
   except
     on E: Exception do
     begin
       ExceptionRaised := True;
-      AssertTrue('Error should mention metadata', Pos('Metadata', E.Message) > 0);
+      AssertTrue('Error should mention metadata', Pos('Metadata', E.Message) >= 0);
     end;
   end;
   AssertTrue('Should raise exception for missing metadata', ExceptionRaised);
@@ -376,36 +350,20 @@ end;
 procedure TTestRepositoryMetadata.TestReadOldFpcVersionMetadata;
 var
   ArtifactDir, MetadataFile: string;
-  F: TextFile;
   ReadMeta: TArtifactMetadata;
 begin
   ArtifactDir := FRepo.GetArtifactPath('old-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
   ForceDirectories(ArtifactDir);
   MetadataFile := FRepo.GetMetadataPath('old-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
-  AssignFile(F, MetadataFile);
-  Rewrite(F);
-  WriteLn(F, '<?xml version="1.0"?>');
-  WriteLn(F, '<artifact>');
-  WriteLn(F, '  <name>old-lib</name>');
-  WriteLn(F, '  <version>1.0.0</version>');
-  WriteLn(F, '  <packaging>library</packaging>');
-  WriteLn(F, '  <build>');
-  WriteLn(F, '    <fpcVersion>3.2.2</fpcVersion>');
-  WriteLn(F, '    <targetCPU>x86_64</targetCPU>');
-  WriteLn(F, '    <targetOS>linux</targetOS>');
-  WriteLn(F, '    <timestamp>2025-01-01T00:00:00</timestamp>');
-  WriteLn(F, '  </build>');
-  WriteLn(F, '  <dependencies/>');
-  WriteLn(F, '</artifact>');
-  CloseFile(F);
+  WriteFile(MetadataFile, '<?xml version="1.0"?>' + LineEnding + '<artifact>' + LineEnding + '  <name>old-lib</name>' + LineEnding + '  <version>1.0.0</version>' + LineEnding + '  <packaging>library</packaging>' + LineEnding + '  <build>' + LineEnding + '    <fpcVersion>3.2.2</fpcVersion>' + LineEnding + '    <targetCPU>x86_64</targetCPU>' + LineEnding + '    <targetOS>linux</targetOS>' + LineEnding + '    <timestamp>2025-01-01T00:00:00</timestamp>' + LineEnding + '  </build>' + LineEnding + '  <dependencies/>' + LineEnding + '</artifact>' + LineEnding);
 
   ReadMeta := FRepo.ReadMetadata('old-lib', '1.0.0', 'fpc-x86_64-linux-3.2.2');
   try
     AssertEquals('Compiler should default to fpc for old metadata', 'fpc', ReadMeta.Compiler);
     AssertEquals('CompilerVersion should read from fpcVersion', '3.2.2', ReadMeta.CompilerVersion);
   finally
-    ReadMeta.Free;
+    ReadMeta.Free();
   end;
 end;
 
@@ -417,7 +375,7 @@ var
 begin
   FRepo.EnsureDirectoryStructure('format-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
-  Written := TArtifactMetadata.Create;
+  Written := TArtifactMetadata.Create();
   try
     Written.Name := 'format-test';
     Written.Version := '1.0.0';
@@ -430,21 +388,21 @@ begin
 
     FRepo.WriteMetadata('format-test', '1.0.0', 'fpc-x86_64-linux-3.2.2', Written);
   finally
-    Written.Free;
+    Written.Free();
   end;
 
   MetadataFile := FRepo.GetMetadataPath('format-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
-  FileContent := TStringList.Create;
+  FileContent := TStringList.Create();
   try
     FileContent.LoadFromFile(MetadataFile);
     AssertTrue('Metadata should contain <compiler> element',
-      Pos('<compiler>', FileContent.Text) > 0);
+      Pos('<compiler>', FileContent.Text) >= 0);
     AssertTrue('Metadata should contain <compilerVersion> element',
-      Pos('<compilerVersion>', FileContent.Text) > 0);
+      Pos('<compilerVersion>', FileContent.Text) >= 0);
     AssertEquals('Metadata should not contain <fpcVersion> element',
-      0, Pos('<fpcVersion>', FileContent.Text));
+      -1, Pos('<fpcVersion>', FileContent.Text));
   finally
-    FileContent.Free;
+    FileContent.Free();
   end;
 end;
 
@@ -458,48 +416,38 @@ end;
 
 procedure TTestRepositoryCopyFiles.SetUp;
 begin
-  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir) + 'test-repo';
-  FTestSourceDir := IncludeTrailingPathDelimiter(GetCurrentDir) + 'test-source-units';
-  CleanTestDir;
-  FRepo := TLocalRepository.Create;
+  FTestRepoRoot := IncludeTrailingPathDelimiter(GetCurrentDir()) + 'test-repo';
+  FTestSourceDir := IncludeTrailingPathDelimiter(GetCurrentDir()) + 'test-source-units';
+  CleanTestDir();
+  FRepo := TLocalRepository.Create();
 end;
 
 procedure TTestRepositoryCopyFiles.TearDown;
 begin
-  FRepo.Free;
-  CleanTestDir;
+  FRepo.Free();
+  CleanTestDir();
 end;
 
 procedure TTestRepositoryCopyFiles.CreateTestSourceFiles;
 var
-  F: TextFile;
 begin
   ForceDirectories(FTestSourceDir);
 
   // Create mock .ppu files
-  AssignFile(F, FTestSourceDir + DirectorySeparator + 'MyUnit.ppu');
-  Rewrite(F);
-  WriteLn(F, 'mock ppu content');
-  CloseFile(F);
+  WriteFile(FTestSourceDir + DirectorySeparator + 'MyUnit.ppu', 'mock ppu content' + LineEnding);
 
   // Create mock .o files
-  AssignFile(F, FTestSourceDir + DirectorySeparator + 'MyUnit.o');
-  Rewrite(F);
-  WriteLn(F, 'mock object content');
-  CloseFile(F);
+  WriteFile(FTestSourceDir + DirectorySeparator + 'MyUnit.o', 'mock object content' + LineEnding);
 
   // Create a non-unit file that should be skipped
-  AssignFile(F, FTestSourceDir + DirectorySeparator + 'README.txt');
-  Rewrite(F);
-  WriteLn(F, 'should not be copied');
-  CloseFile(F);
+  WriteFile(FTestSourceDir + DirectorySeparator + 'README.txt', 'should not be copied' + LineEnding);
 end;
 
 procedure TTestRepositoryCopyFiles.TestCopyUnitFiles;
 var
   DestUnitsDir: string;
 begin
-  CreateTestSourceFiles;
+  CreateTestSourceFiles();
   FRepo.EnsureDirectoryStructure('copy-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
   FRepo.CopyUnitFiles(FTestSourceDir, 'copy-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
@@ -515,7 +463,7 @@ procedure TTestRepositoryCopyFiles.TestCopySkipsNonUnitFiles;
 var
   DestUnitsDir: string;
 begin
-  CreateTestSourceFiles;
+  CreateTestSourceFiles();
   FRepo.EnsureDirectoryStructure('copy-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
 
   FRepo.CopyUnitFiles(FTestSourceDir, 'copy-test', '1.0.0', 'fpc-x86_64-linux-3.2.2');
@@ -527,7 +475,7 @@ end;
 
 procedure TTestRepositoryCopyFiles.TestCountFiles;
 begin
-  CreateTestSourceFiles;
+  CreateTestSourceFiles();
   AssertEquals('Should count 2 unit files', 2,
     FRepo.CountFiles(FTestSourceDir, '*.ppu') +
     FRepo.CountFiles(FTestSourceDir, '*.o'));

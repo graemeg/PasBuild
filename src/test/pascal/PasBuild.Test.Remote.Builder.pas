@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.Remote.Builder;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, Zipper, fpcunit, testregistry,
+  IO.Files,
+  Classes, SysUtils, Compression.Zip, blaise.testing,
   PasBuild.Remote.Manifest,
   PasBuild.Remote.Builder;
 
@@ -83,37 +82,12 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 function DeleteDirectoryRecursive(const ADirName: string): Boolean;
-var
-  SearchRec: TSearchRec;
-  FilePath: string;
 begin
-  Result := True;
-  if FindFirst(IncludeTrailingPathDelimiter(ADirName) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FilePath := IncludeTrailingPathDelimiter(ADirName) + SearchRec.Name;
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-          begin
-            if not DeleteDirectoryRecursive(FilePath) then
-              Result := False;
-          end
-          else
-          begin
-            if not DeleteFile(FilePath) then
-              Result := False;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  if Result then
-    Result := RemoveDir(ADirName);
+  Result := RemoveTreeIfExists(ADirName);
 end;
 
 { TTestRemoteBuilderCreate }
@@ -122,11 +96,11 @@ procedure TTestRemoteBuilderCreate.TestCreateWithDefaults;
 var
   Builder: TRemoteBuilder;
 begin
-  Builder := TRemoteBuilder.Create;
+  Builder := TRemoteBuilder.Create();
   try
     AssertFalse('Default verbose is false', Builder.Verbose);
   finally
-    Builder.Free;
+    Builder.Free();
   end;
 end;
 
@@ -134,12 +108,12 @@ procedure TTestRemoteBuilderCreate.TestCreateWithVerbose;
 var
   Builder: TRemoteBuilder;
 begin
-  Builder := TRemoteBuilder.Create;
+  Builder := TRemoteBuilder.Create();
   try
     Builder.Verbose := True;
     AssertTrue('Verbose should be true', Builder.Verbose);
   finally
-    Builder.Free;
+    Builder.Free();
   end;
 end;
 
@@ -147,8 +121,8 @@ end;
 
 procedure TTestDetectProjectRoot.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-builder-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-builder-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
@@ -165,17 +139,13 @@ end;
 
 procedure TTestDetectProjectRoot.CreateFile(const ARelPath, AContent: string);
 var
-  F: TextFile;
   FullPath, Dir: string;
 begin
   FullPath := IncludeTrailingPathDelimiter(FTempDir) + ARelPath;
   Dir := ExtractFileDir(FullPath);
   if not DirectoryExists(Dir) then
     ForceDirectories(Dir);
-  AssignFile(F, FullPath);
-  Rewrite(F);
-  Write(F, AContent);
-  CloseFile(F);
+  WriteFile(FullPath, AContent);
 end;
 
 procedure TTestDetectProjectRoot.TestProjectXmlAtRoot;
@@ -220,7 +190,7 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Exception message mentions project.xml',
-        Pos('project.xml', E.Message) > 0);
+        Pos('project.xml', E.Message) >= 0);
     end;
   end;
   AssertTrue('Should raise exception for ambiguous layout', ExceptionRaised);
@@ -241,7 +211,7 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Exception message mentions project.xml',
-        Pos('project.xml', E.Message) > 0);
+        Pos('project.xml', E.Message) >= 0);
     end;
   end;
   AssertTrue('Should raise for missing project.xml', ExceptionRaised);
@@ -259,7 +229,7 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Exception message mentions project.xml',
-        Pos('project.xml', E.Message) > 0);
+        Pos('project.xml', E.Message) >= 0);
     end;
   end;
   AssertTrue('Should raise for empty dir', ExceptionRaised);
@@ -269,8 +239,8 @@ end;
 
 procedure TTestCreateArchive.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-archive-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-archive-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
@@ -283,10 +253,9 @@ end;
 procedure TTestCreateArchive.CreateTestZip(const AZipPath: string;
   AEntries: array of string);
 var
-  Zip: TZipper;
-  I: Integer;
+  Zip: TZipWriter;
+  I: Int;
   EntryPath, Dir: string;
-  F: TextFile;
 begin
   for I := 0 to High(AEntries) do
   begin
@@ -295,25 +264,17 @@ begin
     Dir := ExtractFileDir(EntryPath);
     if not DirectoryExists(Dir) then
       ForceDirectories(Dir);
-    AssignFile(F, EntryPath);
-    Rewrite(F);
-    Write(F, 'content-' + IntToStr(I));
-    CloseFile(F);
+    WriteFile(EntryPath, 'content-' + IntToStr(I));
   end;
 
-  Zip := TZipper.Create;
-  try
-    Zip.FileName := AZipPath;
-    for I := 0 to High(AEntries) do
-    begin
-      EntryPath := IncludeTrailingPathDelimiter(FTempDir) + 'stage' +
-        DirectorySeparator + AEntries[I];
-      Zip.Entries.AddFileEntry(EntryPath, AEntries[I]);
-    end;
-    Zip.ZipAllFiles;
-  finally
-    Zip.Free;
+  Zip := TZipWriter.Create(AZipPath);
+  for I := 0 to High(AEntries) do
+  begin
+    EntryPath := IncludeTrailingPathDelimiter(FTempDir) + 'stage' +
+      DirectorySeparator + AEntries[I];
+    Zip.AddFile(AEntries[I], EntryPath);
   end;
+  Zip.Close();
 end;
 
 procedure TTestCreateArchive.TestExtractZipCreatesFiles;
@@ -369,15 +330,15 @@ begin
 
   TRemoteBuilder.ExtractArchive(ZipPath, ExtractDir);
 
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.LoadFromFile(IncludeTrailingPathDelimiter(ExtractDir) +
       'mylib' + DirectorySeparator + 'src' + DirectorySeparator + 'Main.pas');
   finally
-    Lines.Free;
+    Lines.Free();
   end;
   AssertFalse('Extracted file is writable by owner',
-    FileIsReadOnly(IncludeTrailingPathDelimiter(ExtractDir) +
+    not IsWritable(IncludeTrailingPathDelimiter(ExtractDir) +
       'mylib' + DirectorySeparator + 'project.xml'));
 end;
 
@@ -389,9 +350,9 @@ var
 begin
   Result := TRemoteBuilder.GetDownloadCachePath('mylib', '1.0.0');
   AssertTrue('Contains downloads dir',
-    Pos('downloads', Result) > 0);
+    Pos('downloads', Result) >= 0);
   AssertTrue('Contains name-version-src.zip',
-    Pos('mylib-1.0.0-src.zip', Result) > 0);
+    Pos('mylib-1.0.0-src.zip', Result) >= 0);
 end;
 
 procedure TTestBuildCacheFilename.TestBuildExtractPath;
@@ -400,17 +361,17 @@ var
 begin
   Result := TRemoteBuilder.GetBuildExtractPath('mylib', '1.0.0');
   AssertTrue('Contains builds dir',
-    Pos('builds', Result) > 0);
+    Pos('builds', Result) >= 0);
   AssertTrue('Contains name-version',
-    Pos('mylib-1.0.0', Result) > 0);
+    Pos('mylib-1.0.0', Result) >= 0);
 end;
 
 { TTestExtractionSafety }
 
 procedure TTestExtractionSafety.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-zipslip-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-zipslip-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
@@ -422,23 +383,8 @@ end;
 
 procedure TTestExtractionSafety.CreateZipWithEntryName(const AZipPath,
   AEntryName: string);
-var
-  Zip: TZipper;
-  Content: TStringStream;
 begin
-  Content := TStringStream.Create('malicious payload');
-  try
-    Zip := TZipper.Create;
-    try
-      Zip.FileName := AZipPath;
-      Zip.Entries.AddFileEntry(Content, AEntryName);
-      Zip.ZipAllFiles;
-    finally
-      Zip.Free;
-    end;
-  finally
-    Content.Free;
-  end;
+  WriteSingleEntryZip(AZipPath, AEntryName, 'malicious payload');
 end;
 
 procedure TTestExtractionSafety.TestTraversalEntryRejected;
@@ -461,7 +407,7 @@ begin
     begin
       Raised := True;
       AssertTrue('Error should name the offending entry',
-        Pos('escaped.txt', E.Message) > 0);
+        Pos('escaped.txt', E.Message) >= 0);
     end;
   end;
   AssertTrue('Traversal entry should be rejected', Raised);
@@ -500,7 +446,7 @@ begin
   ForceDirectories(ExtractDir);
 
   CreateZipWithEntryName(ZipPath,
-    '/tmp/pasbuild-zipslip-abs-' + IntToStr(GetProcessID) + '.txt');
+    '/tmp/pasbuild-zipslip-abs-' + IntToStr(GetProcessID()) + '.txt');
 
   Raised := False;
   try
@@ -511,7 +457,7 @@ begin
   end;
   AssertTrue('Absolute path entry should be rejected', Raised);
   AssertFalse('File must not be written to the absolute path',
-    FileExists('/tmp/pasbuild-zipslip-abs-' + IntToStr(GetProcessID) + '.txt'));
+    FileExists('/tmp/pasbuild-zipslip-abs-' + IntToStr(GetProcessID()) + '.txt'));
 end;
 
 { TTestBuilderChecksumGuard }
@@ -524,8 +470,8 @@ var
 begin
   // A manifest without a checksum must be refused outright - otherwise a
   // download would be used with no integrity verification at all
-  Manifest := TReleaseManifest.Create;
-  Builder := TRemoteBuilder.Create;
+  Manifest := TReleaseManifest.Create();
+  Builder := TRemoteBuilder.Create();
   try
     Manifest.Name := 'no-such-pkg-checksum-guard';
     Manifest.Version := '9.9.9';
@@ -540,13 +486,13 @@ begin
       begin
         Raised := True;
         AssertTrue('Error should mention the missing checksum',
-          Pos('sha256', LowerCase(E.Message)) > 0);
+          Pos('sha256', LowerCase(E.Message)) >= 0);
       end;
     end;
     AssertTrue('Missing checksum should be rejected', Raised);
   finally
-    Builder.Free;
-    Manifest.Free;
+    Builder.Free();
+    Manifest.Free();
   end;
 end;
 

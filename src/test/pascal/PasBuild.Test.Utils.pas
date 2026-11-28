@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.Utils;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  StrUtils,
+  Classes, SysUtils, blaise.testing,
   PasBuild.CLI,
   PasBuild.Utils,
   PasBuild.Compiler.Backend,
@@ -172,6 +171,15 @@ type
 
 implementation
 
+{ AList given the ADelim-separated parts of AText (empty parts kept). }
+procedure SplitInto(AList: TStringList; const AText: string; ADelim: Byte);
+var
+  Part: string;
+begin
+  for Part in SplitChar(AText, ADelim) do
+    AList.Add(Part);
+end;
+
 { Returns the physical (symlink-resolved) form of ADir, as reported by the
   OS after changing into it. On macOS /tmp and /var are symlinks into
   /private, so string comparisons against getcwd/pwd output need this. }
@@ -179,11 +187,11 @@ function PhysicalDir(const ADir: string): string;
 var
   SavedDir: string;
 begin
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   if not SetCurrentDir(ADir) then
     raise Exception.Create('Cannot change into ' + ADir);
   try
-    Result := ExcludeTrailingPathDelimiter(GetCurrentDir);
+    Result := ExcludeTrailingPathDelimiter(GetCurrentDir());
   finally
     SetCurrentDir(SavedDir);
   end;
@@ -240,39 +248,39 @@ procedure TTestFPCExecutable.TestDefaultReturnsFpc;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
   AssertEquals('Default compiler executable should be fpc',
-    'fpc', TUtils.GetCompilerBackend.Executable);
+    'fpc', TUtils.GetCompilerBackend().Executable);
 end;
 
 procedure TTestFPCExecutable.TestSetCustomPath;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc-ootb'));
   AssertEquals('Custom compiler executable should be returned',
-    'fpc-ootb', TUtils.GetCompilerBackend.Executable);
+    'fpc-ootb', TUtils.GetCompilerBackend().Executable);
 end;
 
 procedure TTestFPCExecutable.TestSetAbsolutePath;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('/opt/fpc-3.3.1/bin/fpc'));
   AssertEquals('Absolute path should be returned',
-    '/opt/fpc-3.3.1/bin/fpc', TUtils.GetCompilerBackend.Executable);
+    '/opt/fpc-3.3.1/bin/fpc', TUtils.GetCompilerBackend().Executable);
 end;
 
 procedure TTestFPCExecutable.TestResetToDefault;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('/custom/fpc'));
   AssertEquals('Custom path should be active',
-    '/custom/fpc', TUtils.GetCompilerBackend.Executable);
+    '/custom/fpc', TUtils.GetCompilerBackend().Executable);
 
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
   AssertEquals('After reset, should return default fpc',
-    'fpc', TUtils.GetCompilerBackend.Executable);
+    'fpc', TUtils.GetCompilerBackend().Executable);
 end;
 
 procedure TTestFPCExecutable.TestCustomFPCUsedByIsCompilerAvailable;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('nonexistent-fpc-binary-that-does-not-exist'));
   AssertFalse('IsCompilerAvailable should return False for nonexistent binary',
-    TUtils.IsCompilerAvailable);
+    TUtils.IsCompilerAvailable());
 end;
 
 { TTestCLIFPCExecutable }
@@ -281,13 +289,13 @@ procedure TTestCLIFPCExecutable.TestFPCExecutableFieldExists;
 var
   Args: TCommandLineArgs;
 begin
-  Args.ProfileIds := TStringList.Create;
+  Args.ProfileIds := TStringList.Create();
   try
     Args.CompilerExecutable := '/usr/bin/fpc';
     AssertEquals('CompilerExecutable field should be settable',
       '/usr/bin/fpc', Args.CompilerExecutable);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -295,13 +303,13 @@ procedure TTestCLIFPCExecutable.TestFPCExecutableDefaultEmpty;
 var
   Args: TCommandLineArgs;
 begin
-  Args.ProfileIds := TStringList.Create;
+  Args.ProfileIds := TStringList.Create();
   try
     Args.CompilerExecutable := '';
     AssertEquals('CompilerExecutable should default to empty string',
       '', Args.CompilerExecutable);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -309,7 +317,7 @@ procedure TTestCLIFPCExecutable.TestFPCExecutableStoresPath;
 var
   Args: TCommandLineArgs;
 begin
-  Args.ProfileIds := TStringList.Create;
+  Args.ProfileIds := TStringList.Create();
   try
     Args.CompilerExecutable := '/opt/fpc-3.3.1/bin/fpc';
     AssertEquals('Absolute path should be stored',
@@ -319,7 +327,7 @@ begin
     AssertEquals('Simple name should be stored',
       'fpc-ootb', Args.CompilerExecutable);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -329,12 +337,12 @@ procedure TTestCompilerTargetDetection.TestDetectTargetCPU;
 var
   CPU: string;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  CPU := TUtils.DetectTargetCPU;
+  CPU := TUtils.DetectTargetCPU();
   AssertTrue('Target CPU should not be empty', CPU <> '');
   AssertTrue('Target CPU should not be error value', CPU <> 'Unknown');
 end;
@@ -343,12 +351,12 @@ procedure TTestCompilerTargetDetection.TestDetectTargetOS;
 var
   OS: string;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  OS := TUtils.DetectTargetOS;
+  OS := TUtils.DetectTargetOS();
   AssertTrue('Target OS should not be empty', OS <> '');
   AssertTrue('Target OS should not be error value', OS <> 'Unknown');
 end;
@@ -357,16 +365,16 @@ procedure TTestCompilerTargetDetection.TestGetTargetQuadruplet;
 var
   Quadruplet: string;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Quadruplet := TUtils.GetTargetQuadruplet;
+  Quadruplet := TUtils.GetTargetQuadruplet();
   AssertTrue('Target quadruplet should not be empty', Quadruplet <> '');
   // Should contain exactly three hyphens (compiler-cpu-os-version)
   AssertEquals('Target quadruplet should contain exactly three hyphens',
-    3, Length(Quadruplet) - Length(StringReplace(Quadruplet, '-', '', [rfReplaceAll])));
+    3, Length(Quadruplet) - Length(ReplaceAll(Quadruplet, '-', '')));
 end;
 
 procedure TTestCompilerTargetDetection.TestTargetQuadrupletFormat;
@@ -374,18 +382,16 @@ var
   Quadruplet: string;
   Parts: TStringList;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Quadruplet := TUtils.GetTargetQuadruplet;
+  Quadruplet := TUtils.GetTargetQuadruplet();
 
-  Parts := TStringList.Create;
+  Parts := TStringList.Create();
   try
-    Parts.Delimiter := '-';
-    Parts.StrictDelimiter := True;
-    Parts.DelimitedText := Quadruplet;
+    SplitInto(Parts, Quadruplet, Ord('-'));
 
     AssertTrue('Should have at least 4 parts', Parts.Count >= 4);
     AssertTrue('Compiler component should not be empty', Parts[0] <> '');
@@ -394,13 +400,13 @@ begin
     AssertTrue('Version component should not be empty', Parts[Parts.Count - 1] <> '');
 
     AssertEquals('Compiler component should match DetectCompilerName',
-      TUtils.DetectCompilerName, Parts[0]);
+      TUtils.DetectCompilerName(), Parts[0]);
     AssertEquals('CPU component should match DetectTargetCPU',
-      TUtils.DetectTargetCPU, Parts[1]);
+      TUtils.DetectTargetCPU(), Parts[1]);
     AssertEquals('OS component should match DetectTargetOS',
-      TUtils.DetectTargetOS, Parts[2]);
+      TUtils.DetectTargetOS(), Parts[2]);
   finally
-    Parts.Free;
+    Parts.Free();
   end;
 end;
 
@@ -410,47 +416,47 @@ procedure TTestCompilerTargetDetection.TestGetPackagePlatformSuffixNotEmpty;
 var
   Suffix: string;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Suffix := TUtils.GetPackagePlatformSuffix;
+  Suffix := TUtils.GetPackagePlatformSuffix();
   AssertTrue('Package platform suffix should not be empty', Suffix <> '');
 end;
 
 procedure TTestCompilerTargetDetection.TestGetPackagePlatformSuffixTwoComponents;
 var
   Suffix: string;
-  DashPos: Integer;
+  DashPos: Int;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Suffix := TUtils.GetPackagePlatformSuffix;
+  Suffix := TUtils.GetPackagePlatformSuffix();
   DashPos := Pos('-', Suffix);
-  AssertTrue('Suffix should contain a hyphen separating cpu and os', DashPos > 0);
-  AssertTrue('cpu component should not be empty', DashPos > 1);
-  AssertTrue('os component should not be empty', Length(Suffix) > DashPos);
+  AssertTrue('Suffix should contain a hyphen separating cpu and os', DashPos >= 0);
+  AssertTrue('cpu component should not be empty', DashPos > 0);
+  AssertTrue('os component should not be empty', Length(Suffix) > DashPos + 1);
   AssertEquals('Suffix should have exactly one hyphen (cpu-os, no compiler version)',
-    0, Pos('-', Copy(Suffix, DashPos + 1, MaxInt)));
+    -1, Pos('-', Copy(Suffix, DashPos + 1, MaxInt)));
 end;
 
 procedure TTestCompilerTargetDetection.TestGetPackagePlatformSuffixNoCompilerVersion;
 var
   Suffix, CompilerVersion: string;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Suffix := TUtils.GetPackagePlatformSuffix;
-  CompilerVersion := TUtils.DetectCompilerVersion;
+  Suffix := TUtils.GetPackagePlatformSuffix();
+  CompilerVersion := TUtils.DetectCompilerVersion();
   AssertEquals('Package suffix must not contain the compiler version',
-    0, Pos(CompilerVersion, Suffix));
+    -1, Pos(CompilerVersion, Suffix));
 end;
 
 procedure TTestCompilerTargetDetection.TestGetPackagePlatformSuffixMatchesQuadruplet;
@@ -458,24 +464,22 @@ var
   Suffix, Quadruplet: string;
   Parts: TStringList;
 begin
-  if not TUtils.IsCompilerAvailable then
+  if not TUtils.IsCompilerAvailable() then
   begin
     Ignore('Compiler not available');
     Exit;
   end;
-  Suffix := TUtils.GetPackagePlatformSuffix;
-  Quadruplet := TUtils.GetTargetQuadruplet;
+  Suffix := TUtils.GetPackagePlatformSuffix();
+  Quadruplet := TUtils.GetTargetQuadruplet();
 
-  Parts := TStringList.Create;
+  Parts := TStringList.Create();
   try
-    Parts.Delimiter := '-';
-    Parts.StrictDelimiter := True;
-    Parts.DelimitedText := Quadruplet;
+    SplitInto(Parts, Quadruplet, Ord('-'));
 
     AssertEquals('Package suffix should equal cpu-os from the quadruplet',
       Parts[1] + '-' + Parts[2], Suffix);
   finally
-    Parts.Free;
+    Parts.Free();
   end;
 end;
 
@@ -541,7 +545,7 @@ begin
     AssertEquals('--unit-cache /tmp/units',
       Backend.UnitOutputDirFlag('/tmp/units'));
   finally
-    Backend.Free;
+    Backend.Free();
   end;
 end;
 
@@ -551,9 +555,9 @@ var
 begin
   Backend := TBlaiseBackend.Create('blaise');
   try
-    AssertEquals('', Backend.IncrementalFlag);
+    AssertEquals('', Backend.IncrementalFlag());
   finally
-    Backend.Free;
+    Backend.Free();
   end;
 end;
 
@@ -566,7 +570,7 @@ begin
     Backend.NoIncremental := True;
     AssertEquals('', Backend.UnitOutputDirFlag('/tmp/units'));
   finally
-    Backend.Free;
+    Backend.Free();
   end;
 end;
 
@@ -577,9 +581,9 @@ begin
   Backend := TBlaiseBackend.Create('blaise');
   try
     Backend.NoIncremental := True;
-    AssertEquals('--no-incremental', Backend.IncrementalFlag);
+    AssertEquals('--no-incremental', Backend.IncrementalFlag());
   finally
-    Backend.Free;
+    Backend.Free();
   end;
 end;
 
@@ -591,9 +595,9 @@ begin
   Backend := TFPCBackend.Create('fpc');
   try
     Backend.NoIncremental := True;
-    AssertEquals('', Backend.IncrementalFlag);
+    AssertEquals('', Backend.IncrementalFlag());
   finally
-    Backend.Free;
+    Backend.Free();
   end;
 end;
 
@@ -602,27 +606,25 @@ end;
 procedure TTestCacheDirectories.TestGetCacheRootContainsPasbuild;
 begin
   AssertTrue('Cache root contains .pasbuild',
-    Pos('.pasbuild', TUtils.GetCacheRoot) > 0);
+    Pos('.pasbuild', TUtils.GetCacheRoot()) >= 0);
   AssertTrue('Cache root ends with cache',
-    Copy(TUtils.GetCacheRoot, Length(TUtils.GetCacheRoot) - 4, 5) = 'cache');
+    EndsStr('cache', TUtils.GetCacheRoot()));
 end;
 
 procedure TTestCacheDirectories.TestGetDownloadCacheDirUnderCacheRoot;
 begin
   AssertTrue('Download cache under cache root',
-    Pos(TUtils.GetCacheRoot, TUtils.GetDownloadCacheDir) = 1);
+    Pos(TUtils.GetCacheRoot(), TUtils.GetDownloadCacheDir()) = 0);
   AssertTrue('Download cache ends with downloads',
-    Copy(TUtils.GetDownloadCacheDir,
-      Length(TUtils.GetDownloadCacheDir) - 8, 9) = 'downloads');
+    EndsStr('downloads', TUtils.GetDownloadCacheDir()));
 end;
 
 procedure TTestCacheDirectories.TestGetBuildCacheDirUnderCacheRoot;
 begin
   AssertTrue('Build cache under cache root',
-    Pos(TUtils.GetCacheRoot, TUtils.GetBuildCacheDir) = 1);
+    Pos(TUtils.GetCacheRoot(), TUtils.GetBuildCacheDir()) = 0);
   AssertTrue('Build cache ends with builds',
-    Copy(TUtils.GetBuildCacheDir,
-      Length(TUtils.GetBuildCacheDir) - 5, 6) = 'builds');
+    EndsStr('builds', TUtils.GetBuildCacheDir()));
 end;
 
 procedure TTestCacheDirectories.TestEnsureCacheDirCreatesDirectory;
@@ -730,7 +732,7 @@ begin
     AssertEquals('First line', 'one', Lines[0]);
     AssertEquals('Second line', 'two', Lines[1]);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -745,7 +747,7 @@ begin
     AssertEquals('First kept line', 'c', Lines[0]);
     AssertEquals('Last line without trailing newline', 'd', Lines[1]);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -760,7 +762,7 @@ begin
     AssertEquals('First line', 'a', Lines[0]);
     AssertEquals('Second line', 'b', Lines[1]);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -773,7 +775,7 @@ begin
     AssertEquals('Line count', 2, Lines.Count);
     AssertEquals('No stray carriage return', 'a', Lines[0]);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -785,7 +787,7 @@ begin
   try
     AssertEquals('No lines', 0, Lines.Count);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 end;
 
@@ -806,7 +808,7 @@ procedure TTestProcessSignalExit.TestExecuteProcessWithLogReportsSignal;
 var
   LogFile: string;
 begin
-  LogFile := GetTempFileName(GetTempDir, 'pbsig');
+  LogFile := GetTempFileName(GetTempDir(), 'pbsig');
   try
     AssertEquals('Signal termination should map to 128+SIGSEGV', 128 + 11,
       TUtils.ExecuteProcessWithLog(CrashCommand, LogFile, False));
@@ -829,7 +831,7 @@ var
 begin
   AssertEquals('Signal termination should map to 128+SIGSEGV', 128 + 11,
     TUtils.ExecuteProcessInDirWithCapture('/bin/sh', ['-c', CrashCommand],
-      GetTempDir, Output));
+      GetTempDir(), Output));
 end;
 
 procedure TTestProcessSignalExit.TestNormalExitCodeUnchanged;
@@ -870,7 +872,7 @@ procedure TTestExecuteInDir.TestGetSelfExePathIsAbsoluteAndExists;
 var
   ExePath: string;
 begin
-  ExePath := TUtils.GetSelfExePath;
+  ExePath := TUtils.GetSelfExePath();
   AssertTrue('Path should not be empty', ExePath <> '');
   AssertTrue('Path should be absolute',
     ExePath = ExpandFileName(ExePath));
@@ -883,14 +885,11 @@ end;
 procedure TTestExecuteInDir.TestResolveArgv0BareNameSearchesPath;
 var
   BinDir, ExeFile: string;
-  F: TextFile;
 begin
-  BinDir := IncludeTrailingPathDelimiter(GetTempDir) + 'pasbuild-argv0-test';
+  BinDir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-argv0-test';
   ForceDirectories(BinDir);
   ExeFile := IncludeTrailingPathDelimiter(BinDir) + 'fake-pasbuild';
-  AssignFile(F, ExeFile);
-  Rewrite(F);
-  CloseFile(F);
+  WriteFile(ExeFile, '');
   try
     AssertEquals('Bare name resolved via search path',
       ExpandFileName(ExeFile),
@@ -920,7 +919,7 @@ end;
 procedure TTestExecuteInDir.TestRunsInGivenWorkingDirectory;
 var
   Output: string;
-  Code: Integer;
+  Code: Int;
 begin
   Code := TUtils.ExecuteProcessInDirWithCapture('pwd', [], '/tmp', Output);
   AssertEquals('Exit code', 0, Code);
@@ -930,7 +929,7 @@ end;
 procedure TTestExecuteInDir.TestCapturesOutput;
 var
   Output: string;
-  Code: Integer;
+  Code: Int;
 begin
   Code := TUtils.ExecuteProcessInDirWithCapture('echo',
     ['hello', 'world'], '/tmp', Output);
@@ -941,7 +940,7 @@ end;
 procedure TTestExecuteInDir.TestReturnsExitCode;
 var
   Output: string;
-  Code: Integer;
+  Code: Int;
 begin
   Code := TUtils.ExecuteProcessInDirWithCapture('false', [], '/tmp', Output);
   AssertEquals('Non-zero exit code should be propagated', 1, Code);

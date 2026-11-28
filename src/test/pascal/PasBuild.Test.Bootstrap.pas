@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Bootstrap;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Bootstrap;
 
 type
@@ -49,56 +47,33 @@ type
 
 implementation
 
-{ Helper to recursively delete a directory }
-procedure RemoveDir(const ADir: string);
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
-begin
-  if not DirectoryExists(ADir) then
-    Exit;
+uses
+  PasBuild.Test.Files;
 
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name = '.') or (SearchRec.Name = '..') then
-          Continue;
-        FullPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-        if (SearchRec.Attr and faDirectory) <> 0 then
-          RemoveDir(FullPath)
-        else
-          DeleteFile(FullPath);
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  RmDir(ADir);
+{ Helper to recursively delete a directory }
+procedure RemoveDirTree(const ADir: string);
+begin
+  RemoveTreeIfExists(ADir);
 end;
 
 { TTestParseUnitName }
 
 procedure TTestParseUnitName.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir) + 'pasbuild-test-bootstrap-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-test-bootstrap-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
 procedure TTestParseUnitName.TearDown;
 begin
-  RemoveDir(FTempDir);
+  RemoveDirTree(FTempDir);
 end;
 
 function TTestParseUnitName.CreateTempFile(const AFileName, AContent: string): string;
 var
-  F: TextFile;
 begin
   Result := IncludeTrailingPathDelimiter(FTempDir) + AFileName;
-  AssignFile(F, Result);
-  Rewrite(F);
-  Write(F, AContent);
-  CloseFile(F);
+  WriteFile(Result, AContent);
 end;
 
 procedure TTestParseUnitName.TestStandardSingleLine;

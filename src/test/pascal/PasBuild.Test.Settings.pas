@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.Settings;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  StrUtils,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Settings;
 
@@ -47,53 +46,33 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 { TTestSettingsLoader }
 
 procedure TTestSettingsLoader.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-settings-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-settings-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
 procedure TTestSettingsLoader.TearDown;
 begin
-  CleanupTempDir;
+  CleanupTempDir();
 end;
 
 function TTestSettingsLoader.CreateTempFile(const AContent: string): string;
 var
-  F: TextFile;
 begin
   Result := IncludeTrailingPathDelimiter(FTempDir) + 'settings.xml';
-  AssignFile(F, Result);
-  Rewrite(F);
-  Write(F, AContent);
-  CloseFile(F);
+  WriteFile(Result, AContent);
 end;
 
 procedure TTestSettingsLoader.CleanupTempDir;
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
 begin
-  if not DirectoryExists(FTempDir) then
-    Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(FTempDir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FullPath := IncludeTrailingPathDelimiter(FTempDir) + SearchRec.Name;
-          DeleteFile(FullPath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  RemoveDir(FTempDir);
+  RemoveTreeIfExists(FTempDir);
 end;
 
 procedure TTestSettingsLoader.TestLoadMissingFileReturnsDefaults;
@@ -107,7 +86,7 @@ begin
     AssertEquals('Default connect timeout', 30, Settings.ConnectTimeout);
     AssertEquals('Default read timeout', 60, Settings.ReadTimeout);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -125,7 +104,7 @@ begin
     AssertEquals('No repositories', 0, Settings.Repositories.Count);
     AssertFalse('Offline mode off', Settings.OfflineMode);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -151,7 +130,7 @@ begin
     AssertEquals('Repository url', 'https://example.com/registry/',
       Settings.Repositories[0].Url);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -178,7 +157,7 @@ begin
   try
     AssertEquals('Two repositories', 2, Settings.Repositories.Count);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -206,7 +185,7 @@ begin
     AssertEquals('First repository', 'first', Settings.Repositories[0].Id);
     AssertEquals('Second repository', 'second', Settings.Repositories[1].Id);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -224,7 +203,7 @@ begin
   try
     AssertTrue('Offline mode on', Settings.OfflineMode);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -242,7 +221,7 @@ begin
   try
     AssertFalse('Offline mode off', Settings.OfflineMode);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -259,7 +238,7 @@ begin
   try
     AssertFalse('Default offline mode is false', Settings.OfflineMode);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -280,7 +259,7 @@ begin
     AssertEquals('Custom connect timeout', 15, Settings.ConnectTimeout);
     AssertEquals('Default read timeout preserved', 60, Settings.ReadTimeout);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -301,7 +280,7 @@ begin
     AssertEquals('Default connect timeout preserved', 30, Settings.ConnectTimeout);
     AssertEquals('Custom read timeout', 120, Settings.ReadTimeout);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -319,7 +298,7 @@ begin
     AssertEquals('Default connect timeout', 30, Settings.ConnectTimeout);
     AssertEquals('Default read timeout', 60, Settings.ReadTimeout);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -350,7 +329,7 @@ begin
     AssertEquals('Connect timeout', 10, Settings.ConnectTimeout);
     AssertEquals('Read timeout', 90, Settings.ReadTimeout);
   finally
-    Settings.Free;
+    Settings.Free();
   end;
 end;
 
@@ -362,7 +341,7 @@ begin
   Path := CreateTempFile('not valid xml <><>');
   ExceptionRaised := False;
   try
-    TSettingsLoader.LoadSettings(Path).Free;
+    TSettingsLoader.LoadSettings(Path).Free();
   except
     ExceptionRaised := True;
   end;
@@ -373,11 +352,11 @@ procedure TTestSettingsLoader.TestGetDefaultPathContainsPasbuild;
 var
   Path: string;
 begin
-  Path := TSettingsLoader.GetDefaultPath;
+  Path := TSettingsLoader.GetDefaultPath();
   AssertTrue('Path contains .pasbuild',
-    Pos('.pasbuild', Path) > 0);
+    Pos('.pasbuild', Path) >= 0);
   AssertTrue('Path ends with settings.xml',
-    Copy(Path, Length(Path) - 11, 12) = 'settings.xml');
+    EndsStr('settings.xml', Path));
 end;
 
 initialization

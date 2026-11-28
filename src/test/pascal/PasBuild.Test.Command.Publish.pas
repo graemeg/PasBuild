@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Command.Publish;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, DateUtils, fpcunit, testregistry,
+  Classes, SysUtils, DateUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.CLI,
   PasBuild.Command.Publish;
@@ -113,19 +111,22 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 { TTestPublishVersionImmutability }
 
 procedure TTestPublishVersionImmutability.TestListedVersionIsPublished;
 var
   Versions: TStringList;
 begin
-  Versions := TStringList.Create;
+  Versions := TStringList.Create();
   try
     Versions.Add('2.1.0');
     Versions.Add('2.1.1');
     AssertTrue(TPublishCommand.IsVersionPublished(Versions, '2.1.1'));
   finally
-    Versions.Free;
+    Versions.Free();
   end;
 end;
 
@@ -133,14 +134,14 @@ procedure TTestPublishVersionImmutability.TestUnlistedVersionIsNotPublished;
 var
   Versions: TStringList;
 begin
-  Versions := TStringList.Create;
+  Versions := TStringList.Create();
   try
     Versions.Add('2.1.1');
     AssertFalse(TPublishCommand.IsVersionPublished(Versions, '2.1.2'));
     AssertFalse('Prefix is not a match',
       TPublishCommand.IsVersionPublished(Versions, '2.1'));
   finally
-    Versions.Free;
+    Versions.Free();
   end;
 end;
 
@@ -169,11 +170,11 @@ function PhysicalDir(const ADir: string): string;
 var
   SavedDir: string;
 begin
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   if not SetCurrentDir(ADir) then
     raise Exception.Create('Cannot change into ' + ADir);
   try
-    Result := ExcludeTrailingPathDelimiter(GetCurrentDir);
+    Result := ExcludeTrailingPathDelimiter(GetCurrentDir());
   finally
     SetCurrentDir(SavedDir);
   end;
@@ -181,36 +182,8 @@ end;
 
 
 function DeleteDirRecursive(const ADirName: string): Boolean;
-var
-  SearchRec: TSearchRec;
-  FilePath: string;
 begin
-  Result := True;
-  if FindFirst(IncludeTrailingPathDelimiter(ADirName) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FilePath := IncludeTrailingPathDelimiter(ADirName) + SearchRec.Name;
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-          begin
-            if not DeleteDirRecursive(FilePath) then
-              Result := False;
-          end
-          else
-          begin
-            if not DeleteFile(FilePath) then
-              Result := False;
-          end;
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  if Result then
-    Result := RemoveDir(ADirName);
+  Result := RemoveTreeIfExists(ADirName);
 end;
 
 { TTestPublishGoalEnum }
@@ -260,11 +233,11 @@ procedure TTestPublishCLIFlags.TestArchiveUrlDefaultEmpty;
 var
   Args: TCommandLineArgs;
 begin
-  Args := TArgumentParser.ParseArguments;
+  Args := TArgumentParser.ParseArguments();
   try
     AssertEquals('ArchiveUrl default empty', '', Args.ArchiveUrl);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -272,11 +245,11 @@ procedure TTestPublishCLIFlags.TestRegistryIdDefaultEmpty;
 var
   Args: TCommandLineArgs;
 begin
-  Args := TArgumentParser.ParseArguments;
+  Args := TArgumentParser.ParseArguments();
   try
     AssertEquals('RegistryId default empty', '', Args.RegistryId);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -284,11 +257,11 @@ procedure TTestPublishCLIFlags.TestDryRunDefaultFalse;
 var
   Args: TCommandLineArgs;
 begin
-  Args := TArgumentParser.ParseArguments;
+  Args := TArgumentParser.ParseArguments();
   try
     AssertFalse('DryRun default false', Args.DryRun);
   finally
-    Args.ProfileIds.Free;
+    Args.ProfileIds := nil;  // not Free(): BUG-20261128-record-field-free-offset
   end;
 end;
 
@@ -299,7 +272,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'myapp';
     Config.Version := '1.0.0';
@@ -311,12 +284,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions library',
-        Pos('library', Errors[0]) > 0);
+        Pos('library', Errors[0]) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -325,7 +298,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'myaggregator';
     Config.Version := '1.0.0';
@@ -337,12 +310,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions library',
-        Pos('library', Errors[0]) > 0);
+        Pos('library', Errors[0]) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -351,7 +324,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Version := '1.0.0';
     Config.Author := 'Test';
@@ -362,12 +335,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions name',
-        Pos('name', LowerCase(Errors.Text)) > 0);
+        Pos('name', LowerCase(Errors.Text)) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -376,7 +349,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'mylib';
     Config.Author := 'Test';
@@ -387,12 +360,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions version',
-        Pos('version', LowerCase(Errors.Text)) > 0);
+        Pos('version', LowerCase(Errors.Text)) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -401,7 +374,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'mylib';
     Config.Version := '1.0.0';
@@ -413,12 +386,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions author',
-        Pos('author', LowerCase(Errors.Text)) > 0);
+        Pos('author', LowerCase(Errors.Text)) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -427,7 +400,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'mylib';
     Config.Version := '1.0.0';
@@ -439,12 +412,12 @@ begin
     try
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions license',
-        Pos('license', LowerCase(Errors.Text)) > 0);
+        Pos('license', LowerCase(Errors.Text)) >= 0);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -453,7 +426,7 @@ var
   Config: TProjectConfig;
   Errors: TStringList;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'mylib';
     Config.Version := '1.0.0';
@@ -465,10 +438,10 @@ begin
     try
       AssertEquals('Should have no errors', 0, Errors.Count);
     finally
-      Errors.Free;
+      Errors.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -476,8 +449,8 @@ end;
 
 procedure TTestPublishManifestGeneration.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-publish-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-publish-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
@@ -489,7 +462,7 @@ end;
 
 function TTestPublishManifestGeneration.CreateLibraryConfig: TProjectConfig;
 begin
-  Result := TProjectConfig.Create;
+  Result := TProjectConfig.Create();
   Result.Name := 'string-utils';
   Result.Version := '1.0.0';
   Result.Author := 'Test Author';
@@ -503,23 +476,23 @@ var
   Config: TProjectConfig;
   Xml: string;
 begin
-  Config := CreateLibraryConfig;
+  Config := CreateLibraryConfig();
   try
     Xml := TPublishCommand.GenerateVersionManifest(Config,
       'https://example.com/string-utils-1.0.0-src.zip',
       'abc123def456', 12480);
 
-    AssertTrue('Contains release root', Pos('<release>', Xml) > 0);
-    AssertTrue('Contains name', Pos('<name>string-utils</name>', Xml) > 0);
-    AssertTrue('Contains version', Pos('<version>1.0.0</version>', Xml) > 0);
-    AssertTrue('Contains author', Pos('<author>Test Author</author>', Xml) > 0);
-    AssertTrue('Contains license', Pos('<license>MIT</license>', Xml) > 0);
-    AssertTrue('Contains origin url', Pos('<url>https://example.com/string-utils-1.0.0-src.zip</url>', Xml) > 0);
-    AssertTrue('Contains sha256', Pos('<sha256>abc123def456</sha256>', Xml) > 0);
-    AssertTrue('Contains size', Pos('<size>12480</size>', Xml) > 0);
-    AssertTrue('Contains publishedAt', Pos('<publishedAt>', Xml) > 0);
+    AssertTrue('Contains release root', Pos('<release>', Xml) >= 0);
+    AssertTrue('Contains name', Pos('<name>string-utils</name>', Xml) >= 0);
+    AssertTrue('Contains version', Pos('<version>1.0.0</version>', Xml) >= 0);
+    AssertTrue('Contains author', Pos('<author>Test Author</author>', Xml) >= 0);
+    AssertTrue('Contains license', Pos('<license>MIT</license>', Xml) >= 0);
+    AssertTrue('Contains origin url', Pos('<url>https://example.com/string-utils-1.0.0-src.zip</url>', Xml) >= 0);
+    AssertTrue('Contains sha256', Pos('<sha256>abc123def456</sha256>', Xml) >= 0);
+    AssertTrue('Contains size', Pos('<size>12480</size>', Xml) >= 0);
+    AssertTrue('Contains publishedAt', Pos('<publishedAt>', Xml) >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -529,7 +502,7 @@ var
   Dep: TDependencyInfo;
   Xml: string;
 begin
-  Config := CreateLibraryConfig;
+  Config := CreateLibraryConfig();
   try
     Dep := TDependencyInfo.Create('base-lib', '2.0.0');
     Config.Dependencies.Add(Dep);
@@ -538,13 +511,13 @@ begin
       'https://example.com/archive.zip', 'sha256hash', 1000);
 
     AssertTrue('Contains dependencies section',
-      Pos('<dependencies>', Xml) > 0);
+      Pos('<dependencies>', Xml) >= 0);
     AssertTrue('Contains dep name',
-      Pos('<name>base-lib</name>', Xml) > 0);
+      Pos('<name>base-lib</name>', Xml) >= 0);
     AssertTrue('Contains dep version',
-      Pos('<version>2.0.0</version>', Xml) > 0);
+      Pos('<version>2.0.0</version>', Xml) >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -553,25 +526,25 @@ var
   Config: TProjectConfig;
   Xml: string;
 begin
-  Config := CreateLibraryConfig;
+  Config := CreateLibraryConfig();
   try
     Xml := TPublishCommand.GeneratePackageManifest(Config);
 
-    AssertTrue('Contains package root', Pos('<package>', Xml) > 0);
+    AssertTrue('Contains package root', Pos('<package>', Xml) >= 0);
     AssertTrue('Contains name',
-      Pos('<name>string-utils</name>', Xml) > 0);
+      Pos('<name>string-utils</name>', Xml) >= 0);
     AssertTrue('Contains description',
-      Pos('<description>Common string utilities</description>', Xml) > 0);
+      Pos('<description>Common string utilities</description>', Xml) >= 0);
     AssertTrue('Contains author',
-      Pos('<author>Test Author</author>', Xml) > 0);
+      Pos('<author>Test Author</author>', Xml) >= 0);
     AssertTrue('Contains license',
-      Pos('<license>MIT</license>', Xml) > 0);
+      Pos('<license>MIT</license>', Xml) >= 0);
     AssertTrue('Contains versions section',
-      Pos('<versions>', Xml) > 0);
+      Pos('<versions>', Xml) >= 0);
     AssertTrue('Contains version entry',
-      Pos('<version>1.0.0</version>', Xml) > 0);
+      Pos('<version>1.0.0</version>', Xml) >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -580,7 +553,7 @@ var
   Config: TProjectConfig;
   Xml: string;
 begin
-  Config := CreateLibraryConfig;
+  Config := CreateLibraryConfig();
   try
     Config.Keywords.Add('string');
     Config.Keywords.Add('utilities');
@@ -588,13 +561,13 @@ begin
     Xml := TPublishCommand.GeneratePackageManifest(Config);
 
     AssertTrue('Contains keywords section',
-      Pos('<keywords>', Xml) > 0);
+      Pos('<keywords>', Xml) >= 0);
     AssertTrue('Contains keyword string',
-      Pos('<keyword>string</keyword>', Xml) > 0);
+      Pos('<keyword>string</keyword>', Xml) >= 0);
     AssertTrue('Contains keyword utilities',
-      Pos('<keyword>utilities</keyword>', Xml) > 0);
+      Pos('<keyword>utilities</keyword>', Xml) >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -611,7 +584,7 @@ end;
 
 function TTestPublishManifestCorrectness.CreateLibConfig: TProjectConfig;
 begin
-  Result := TProjectConfig.Create;
+  Result := TProjectConfig.Create();
   Result.Name := 'utc-lib';
   Result.Version := '1.0.0';
   Result.BuildConfig.ProjectType := ptLibrary;
@@ -622,14 +595,14 @@ var
   Config: TProjectConfig;
   Manifest: string;
 begin
-  Config := CreateLibConfig;
+  Config := CreateLibConfig();
   try
     Config.RepoUrl := 'https://github.com/graemeg/fpGUI';
     Manifest := TPublishCommand.GeneratePackageManifest(Config);
     AssertTrue('package.xml carries the repository URL',
-      Pos('<repoUrl>https://github.com/graemeg/fpGUI</repoUrl>', Manifest) > 0);
+      Pos('<repoUrl>https://github.com/graemeg/fpGUI</repoUrl>', Manifest) >= 0);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -637,12 +610,12 @@ procedure TTestPublishManifestCorrectness.TestPackageManifestOmitsEmptyRepoUrl;
 var
   Config: TProjectConfig;
 begin
-  Config := CreateLibConfig;
+  Config := CreateLibConfig();
   try
-    AssertEquals('No empty element', 0,
+    AssertEquals('No empty element', -1,
       Pos('<repoUrl>', TPublishCommand.GeneratePackageManifest(Config)));
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -650,33 +623,33 @@ procedure TTestPublishManifestCorrectness.TestPublishedAtIsUtc;
 var
   Config: TProjectConfig;
   Manifest, Stamp: string;
-  P: Integer;
-  Y, Mo, D, H, N: Integer;
-  ManifestTime, NowUtc: TDateTime;
+  P: Int;
+  Y, Mo, D, H, N: Int;
+  ManifestMs, NowMs: Int64;
 begin
-  Config := CreateLibConfig;
+  Config := CreateLibConfig();
   try
     Manifest := TPublishCommand.GenerateVersionManifest(Config,
       'https://example.org/a.zip', 'abc', 10);
 
     P := Pos('<publishedAt>', Manifest);
-    AssertTrue('publishedAt present', P > 0);
+    AssertTrue('publishedAt present', P >= 0);
     Stamp := Copy(Manifest, P + Length('<publishedAt>'), 19);
 
     // Parse yyyy-mm-ddThh:nn:ss and compare against UTC now; a local
     // timestamp mislabelled 'Z' would be off by the timezone offset
-    Y := StrToInt(Copy(Stamp, 1, 4));
-    Mo := StrToInt(Copy(Stamp, 6, 2));
-    D := StrToInt(Copy(Stamp, 9, 2));
-    H := StrToInt(Copy(Stamp, 12, 2));
-    N := StrToInt(Copy(Stamp, 15, 2));
-    ManifestTime := EncodeDate(Y, Mo, D) + EncodeTime(H, N, 0, 0);
-    NowUtc := LocalTimeToUniversal(Now);
+    Y := StrToInt(Copy(Stamp, 0, 4));
+    Mo := StrToInt(Copy(Stamp, 5, 2));
+    D := StrToInt(Copy(Stamp, 8, 2));
+    H := StrToInt(Copy(Stamp, 11, 2));
+    N := StrToInt(Copy(Stamp, 14, 2));
+    ManifestMs := MakeInstantUtc(MakeDate(Y, Mo, D), MakeTime(H, N, 0)).ToUnixMillis();
+    NowMs := InstantNow().ToUnixMillis();
 
     AssertTrue('publishedAt must be UTC (was ' + Stamp + ')',
-      Abs(NowUtc - ManifestTime) < (5.0 / (24.0 * 60.0)));
+      Abs(NowMs - ManifestMs) < 5 * 60 * 1000);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -698,7 +671,7 @@ begin
     AssertEquals('1.0.0', Versions[0]);
     AssertEquals('1.1.0', Versions[1]);
   finally
-    Versions.Free;
+    Versions.Free();
   end;
 end;
 
@@ -711,7 +684,7 @@ begin
   try
     AssertEquals('No versions from invalid XML', 0, Versions.Count);
   finally
-    Versions.Free;
+    Versions.Free();
   end;
 end;
 
@@ -721,21 +694,21 @@ var
   Existing: TStringList;
   Manifest: string;
 begin
-  Config := CreateLibConfig;
+  Config := CreateLibConfig();
   Config.Version := '2.0.0';
-  Existing := TStringList.Create;
+  Existing := TStringList.Create();
   try
     Existing.Add('1.0.0');
     Existing.Add('1.1.0');
 
     Manifest := TPublishCommand.GeneratePackageManifest(Config, Existing);
 
-    AssertTrue('Keeps 1.0.0', Pos('<version>1.0.0</version>', Manifest) > 0);
-    AssertTrue('Keeps 1.1.0', Pos('<version>1.1.0</version>', Manifest) > 0);
-    AssertTrue('Adds 2.0.0', Pos('<version>2.0.0</version>', Manifest) > 0);
+    AssertTrue('Keeps 1.0.0', Pos('<version>1.0.0</version>', Manifest) >= 0);
+    AssertTrue('Keeps 1.1.0', Pos('<version>1.1.0</version>', Manifest) >= 0);
+    AssertTrue('Adds 2.0.0', Pos('<version>2.0.0</version>', Manifest) >= 0);
   finally
-    Existing.Free;
-    Config.Free;
+    Existing.Free();
+    Config.Free();
   end;
 end;
 
@@ -744,12 +717,12 @@ var
   Config: TProjectConfig;
   Existing: TStringList;
   Manifest: string;
-  FirstPos: Integer;
+  FirstPos: Int;
 begin
   // Re-publishing an existing version must not duplicate it in the list
-  Config := CreateLibConfig;
+  Config := CreateLibConfig();
   Config.Version := '1.1.0';
-  Existing := TStringList.Create;
+  Existing := TStringList.Create();
   try
     Existing.Add('1.0.0');
     Existing.Add('1.1.0');
@@ -757,13 +730,13 @@ begin
     Manifest := TPublishCommand.GeneratePackageManifest(Config, Existing);
 
     FirstPos := Pos('<version>1.1.0</version>', Manifest);
-    AssertTrue('Contains 1.1.0', FirstPos > 0);
-    AssertEquals('1.1.0 appears exactly once', 0,
+    AssertTrue('Contains 1.1.0', FirstPos >= 0);
+    AssertEquals('1.1.0 appears exactly once', -1,
       Pos('<version>1.1.0</version>',
         Copy(Manifest, FirstPos + 10, MaxInt)));
   finally
-    Existing.Free;
-    Config.Free;
+    Existing.Free();
+    Config.Free();
   end;
 end;
 
@@ -774,12 +747,12 @@ function TTestPublishForModule.AddModule(const AModuleName, APackageName,
 var
   Config: TProjectConfig;
 begin
-  Result := TModuleInfo.Create;
+  Result := TModuleInfo.Create();
   Result.Name := AModuleName;
   Result.Path := IncludeTrailingPathDelimiter(FTempDir) + AModuleName;
   ForceDirectories(Result.Path);
 
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := APackageName;
   Config.Version := AVersion;
   Config.BuildConfig.ProjectType := AType;
@@ -790,17 +763,17 @@ end;
 
 procedure TTestPublishForModule.SetUp;
 begin
-  FSavedDir := GetCurrentDir;
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-pubmod-' + IntToStr(GetProcessID);
+  FSavedDir := GetCurrentDir();
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-pubmod-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
-  FRegistry := TModuleRegistry.Create;
+  FRegistry := TModuleRegistry.Create();
 end;
 
 procedure TTestPublishForModule.TearDown;
 begin
   SetCurrentDir(FSavedDir);
-  FRegistry.Free;
+  FRegistry.Free();
   if DirectoryExists(FTempDir) then
     DeleteDirRecursive(FTempDir);
 end;
@@ -820,10 +793,10 @@ begin
     begin
       Raised := True;
       AssertTrue('Error should name the module',
-        Pos('does-not-exist', E.Message) > 0);
+        Pos('does-not-exist', E.Message) >= 0);
     end;
   end;
-  Cmd.Free;
+  Cmd.Free();
   AssertTrue('Missing module should raise', Raised);
 end;
 
@@ -844,10 +817,10 @@ begin
     begin
       Raised := True;
       AssertTrue('Error should mention packaging',
-        Pos('application', LowerCase(E.Message)) > 0);
+        Pos('application', LowerCase(E.Message)) >= 0);
     end;
   end;
-  Cmd.Free;
+  Cmd.Free();
   AssertTrue('Non-library module should raise', Raised);
 end;
 
@@ -864,7 +837,7 @@ begin
     AssertSame('Command must use the module''s own config',
       Module.Config, Cmd.Config);
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 
@@ -882,9 +855,9 @@ begin
   try
     AssertEquals('Working directory must be the module directory',
       PhysicalDir(Module.Path),
-      ExcludeTrailingPathDelimiter(GetCurrentDir));
+      ExcludeTrailingPathDelimiter(GetCurrentDir()));
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 
@@ -901,9 +874,9 @@ begin
     'https://example.org/gui.zip', 'abc123', 100, FRegistry);
 
   AssertTrue('Manifest should declare the sibling package by name',
-    Pos('<name>core-pkg</name>', Manifest) > 0);
+    Pos('<name>core-pkg</name>', Manifest) >= 0);
   AssertTrue('Manifest should declare the sibling package version',
-    Pos('<version>3.1.0</version>', Manifest) > 0);
+    Pos('<version>3.1.0</version>', Manifest) >= 0);
 end;
 
 procedure TTestPublishForModule.TestVersionManifestModuleDependencyMissingRaises;
@@ -923,7 +896,7 @@ begin
     begin
       Raised := True;
       AssertTrue('Error should name the missing module',
-        Pos('lib-vanished', E.Message) > 0);
+        Pos('lib-vanished', E.Message) >= 0);
     end;
   end;
   AssertTrue('Unresolvable module dependency should raise', Raised);
@@ -946,9 +919,9 @@ begin
     'https://example.org/gui.zip', 'abc123', 100, FRegistry);
 
   AssertTrue('Application sibling must not appear in the manifest',
-    Pos('<name>some-app</name>', Manifest) = 0);
+    Pos('<name>some-app</name>', Manifest) < 0);
   AssertTrue('Library sibling is still declared',
-    Pos('<name>core-pkg</name>', Manifest) > 0);
+    Pos('<name>core-pkg</name>', Manifest) >= 0);
 end;
 
 initialization

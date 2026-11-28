@@ -10,8 +10,6 @@
 
 unit PasBuild.Test.Command.Test;
 
-{$mode objfpc}{$H+}
-
 { Tests for TTestCompileCommand and TTestCommand behaviour when a module
   has no test directory or test executable. Maven-compatible behaviour:
   a missing src/test/pascal/ directory is a skip (exit 0), not a failure. }
@@ -19,7 +17,8 @@ unit PasBuild.Test.Command.Test;
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Math,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Utils,
   PasBuild.Compiler.FPC,
@@ -130,56 +129,42 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 { TTestCommandNoTestDir }
 
 procedure TTestCommandNoTestDir.DeleteDirTree(const ADir: string);
-var
-  SR: TSearchRec;
-  Entry: string;
 begin
-  if FindFirst(ADir + DirectorySeparator + '*', faAnyFile, SR) = 0 then
-  begin
-    repeat
-      if (SR.Name <> '.') and (SR.Name <> '..') then
-      begin
-        Entry := ADir + DirectorySeparator + SR.Name;
-        if SR.Attr and faDirectory <> 0 then
-          DeleteDirTree(Entry)
-        else
-          DeleteFile(Entry);
-      end;
-    until FindNext(SR) <> 0;
-    FindClose(SR);
-  end;
-  RmDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 procedure TTestCommandNoTestDir.SetUp;
 begin
-  FSavedDir := GetCurrentDir;
+  FSavedDir := GetCurrentDir();
 
   { Create a temporary directory that has no src/test/pascal sub-tree }
-  FTempDir := GetTempDir(False) + 'pasbuild_test_' + IntToStr(Random(MaxInt));
+  FTempDir := GetTempDir() + 'pasbuild_test_' + IntToStr(Random(MaxInt));
   ForceDirectories(FTempDir);
   { Also create the target/ dir so commands don't fail on directory creation,
     but deliberately omit src/test/pascal. }
   ForceDirectories(FTempDir + DirectorySeparator + 'target');
 
-  ChDir(FTempDir);
+  SetCurrentDir(FTempDir);
 
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-module';
   FConfig.Version := '1.0.0';
 
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
 end;
 
 procedure TTestCommandNoTestDir.TearDown;
 begin
-  ChDir(FSavedDir);
+  SetCurrentDir(FSavedDir);
 
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 
   if (FTempDir <> '') and DirectoryExists(FTempDir) then
     DeleteDirTree(FTempDir);
@@ -188,16 +173,16 @@ end;
 procedure TTestCommandNoTestDir.TestTestCompileSkipsWhenNoTestDir;
 var
   Cmd: TTestCompileCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
   AssertFalse('Precondition: src/test/pascal must not exist',
     DirectoryExists('src/test/pascal'));
 
   Cmd := TTestCompileCommand.Create(FConfig, FProfileIds);
   try
-    ExitCode := Cmd.Execute;
+    ExitCode := Cmd.Execute();
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertEquals('test-compile should return 0 (skip) when no test dir exists', 0, ExitCode);
@@ -206,7 +191,7 @@ end;
 procedure TTestCommandNoTestDir.TestTestSkipsWhenNoTestExecutable;
 var
   Cmd: TTestCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
   AssertFalse('Precondition: src/test/pascal must not exist',
     DirectoryExists('src/test/pascal'));
@@ -215,9 +200,9 @@ begin
 
   Cmd := TTestCommand.Create(FConfig, FProfileIds);
   try
-    ExitCode := Cmd.Execute;
+    ExitCode := Cmd.Execute();
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertEquals('test should return 0 (skip) when no test executable exists', 0, ExitCode);
@@ -234,17 +219,17 @@ end;
 
 procedure TTestCompileCommandLibraryLinking.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-lib';
   FConfig.Version := '1.0.0';
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
 end;
 
 procedure TTestCompileCommandLibraryLinking.TearDown;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 end;
 
 function TTestCompileCommandLibraryLinking.BuildCommand: string;
@@ -255,7 +240,7 @@ begin
   try
     Result := Cmd.ExposedBuildCommand('target/bootstrap_program.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 end;
 
@@ -263,37 +248,39 @@ procedure TTestCompileCommandLibraryLinking.TestFPCLibrarySkipsLinking;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
   FConfig.BuildConfig.ProjectType := ptLibrary;
-  AssertTrue('Library build passes -Cn', Pos(' -Cn', BuildCommand) > 0);
+  AssertTrue('Library build passes -Cn', Pos(' -Cn', BuildCommand()) >= 0);
 end;
 
 procedure TTestCompileCommandLibraryLinking.TestFPCApplicationIsLinked;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
   FConfig.BuildConfig.ProjectType := ptApplication;
-  AssertEquals('Application build must link', 0, Pos(' -Cn', BuildCommand));
+  AssertEquals('Application build must link', -1, Pos(' -Cn', BuildCommand()));
 end;
 
 procedure TTestCompileCommandLibraryLinking.TestBlaiseLibraryHasNoFPCSkipLinkFlag;
 begin
   TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
   FConfig.BuildConfig.ProjectType := ptLibrary;
-  AssertEquals('FPC-only flag not passed to Blaise', 0, Pos(' -Cn', BuildCommand));
+  AssertEquals('FPC-only flag not passed to Blaise', -1, Pos(' -Cn', BuildCommand()));
 end;
 
 { TTestCompileCommandUnitPaths }
 
 procedure TTestCompileCommandUnitPaths.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  { The unit paths depend on the backend; FPC's, whatever ran before }
+  TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-module';
   FConfig.Version := '1.0.0';
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
 end;
 
 procedure TTestCompileCommandUnitPaths.TearDown;
 begin
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 end;
 
 procedure TTestCompileCommandUnitPaths.TestOutOfTreeUnitPathNotPrefixedWithSourceDir;
@@ -309,16 +296,16 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/main/pascal/main.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue(
     'Out-of-tree path must appear in -Fu without sourceDirectory prefix',
-    Pos('-Fu../../framework/src/main/pascal/corelib', CmdLine) > 0
+    Pos('-Fu../../framework/src/main/pascal/corelib', CmdLine) >= 0
   );
   AssertEquals(
     'Out-of-tree path must NOT be prefixed with sourceDirectory',
-    0, Pos('-Fusrc/main/pascal/../../', CmdLine)
+    -1, Pos('-Fusrc/main/pascal/../../', CmdLine)
   );
 end;
 
@@ -333,12 +320,12 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/main/pascal/main.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue(
     'In-tree path must be resolved relative to sourceDirectory',
-    Pos('-Fusrc/main/pascal/corelib', CmdLine) > 0
+    Pos('-Fusrc/main/pascal/corelib', CmdLine) >= 0
   );
 end;
 
@@ -350,20 +337,20 @@ const
 
 procedure TTestModuleSourcePaths.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-module';
   FConfig.Version := '1.0.0';
   FConfig.BuildConfig.ResolvedModulePaths.Add(DepUnitsPath);
   FConfig.BuildConfig.ResolvedModuleSourcePaths.Add(DepSourcePath);
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
   TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
 end;
 
 procedure TTestModuleSourcePaths.TearDown;
 begin
   TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 end;
 
 procedure TTestModuleSourcePaths.TestBlaiseCompileIncludesDepSourcePaths;
@@ -375,11 +362,11 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/main/pascal/main.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue('Dependency source directory must be a unit path: ' + CmdLine,
-    Pos('--unit-path ' + DepSourcePath, CmdLine) > 0);
+    Pos('--unit-path ' + DepSourcePath, CmdLine) >= 0);
   AssertTrue('Cached dependency units must be searched before its sources',
     Pos('--unit-path ' + DepUnitsPath, CmdLine) <
     Pos('--unit-path ' + DepSourcePath, CmdLine));
@@ -394,11 +381,11 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/test/pascal/TestRunner.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue('Dependency source directory must be a unit path: ' + CmdLine,
-    Pos('--unit-path ' + DepSourcePath, CmdLine) > 0);
+    Pos('--unit-path ' + DepSourcePath, CmdLine) >= 0);
 end;
 
 procedure TTestModuleSourcePaths.TestFPCOmitsDepSourcePaths;
@@ -411,12 +398,12 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/main/pascal/main.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
-  AssertTrue('FPC still gets the dependency units', Pos('-Fu' + DepUnitsPath, CmdLine) > 0);
+  AssertTrue('FPC still gets the dependency units', Pos('-Fu' + DepUnitsPath, CmdLine) >= 0);
   AssertEquals('FPC must not get the dependency sources',
-    0, Pos(DepSourcePath, CmdLine));
+    -1, Pos(DepSourcePath, CmdLine));
 end;
 
 { TTestCompileCommandTestable }
@@ -430,16 +417,16 @@ end;
 
 procedure TTestCompileCommandModulePaths.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
   FConfig.Name := 'test-module';
   FConfig.Version := '1.0.0';
-  FProfileIds := TStringList.Create;
+  FProfileIds := TStringList.Create();
 end;
 
 procedure TTestCompileCommandModulePaths.TearDown;
 begin
-  FProfileIds.Free;
-  FConfig.Free;
+  FProfileIds.Free();
+  FConfig.Free();
 end;
 
 procedure TTestCompileCommandModulePaths.TestModuleDepPathsIncludedInTestCompileCommand;
@@ -455,12 +442,12 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/test/pascal/TestRunner.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue(
     'test compile command must include -Fu for ResolvedModulePaths: ' + ModPath,
-    Pos('-Fu' + ModPath, CmdLine) > 0
+    Pos('-Fu' + ModPath, CmdLine) >= 0
   );
 end;
 
@@ -479,16 +466,16 @@ begin
   try
     CmdLine := Cmd.ExposedBuildCommand('src/test/pascal/TestRunner.pas');
   finally
-    Cmd.Free;
+    Cmd.Free();
   end;
 
   AssertTrue(
     'test compile command must include -Fu for first module path: ' + Path1,
-    Pos('-Fu' + Path1, CmdLine) > 0
+    Pos('-Fu' + Path1, CmdLine) >= 0
   );
   AssertTrue(
     'test compile command must include -Fu for second module path: ' + Path2,
-    Pos('-Fu' + Path2, CmdLine) > 0
+    Pos('-Fu' + Path2, CmdLine) >= 0
   );
 end;
 

@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.ProjectFlattener;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  StrUtils,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config,
   PasBuild.ProjectFlattener,
@@ -50,6 +49,7 @@ type
 implementation
 
 uses
+  PasBuild.Test.Files,
   PasBuild.Remote.Builder;
 
 const
@@ -86,40 +86,23 @@ const
     '</project>' + LineEnding;
 
 procedure DeleteDirRecursive(const ADir: string);
-var
-  SR: TSearchRec;
-  Path: string;
 begin
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SR) = 0 then
-  try
-    repeat
-      if (SR.Name = '.') or (SR.Name = '..') then
-        Continue;
-      Path := IncludeTrailingPathDelimiter(ADir) + SR.Name;
-      if (SR.Attr and faDirectory) <> 0 then
-        DeleteDirRecursive(Path)
-      else
-        DeleteFile(Path);
-    until FindNext(SR) <> 0;
-  finally
-    FindClose(SR);
-  end;
-  RemoveDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 { TTestProjectFlattener }
 
 procedure TTestProjectFlattener.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-flatten-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-flatten-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
-  FRegistry := TModuleRegistry.Create;
+  FRegistry := TModuleRegistry.Create();
 end;
 
 procedure TTestProjectFlattener.TearDown;
 begin
-  FRegistry.Free;
+  FRegistry.Free();
   if DirectoryExists(FTempDir) then
     DeleteDirRecursive(FTempDir);
 end;
@@ -129,11 +112,11 @@ function TTestProjectFlattener.AddModule(const AModuleName, APackageName,
 var
   Config: TProjectConfig;
 begin
-  Result := TModuleInfo.Create;
+  Result := TModuleInfo.Create();
   Result.Name := AModuleName;
   Result.Path := IncludeTrailingPathDelimiter(FTempDir) + AModuleName;
 
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := APackageName;
   Config.Version := AVersion;
   Config.BuildConfig.ProjectType := AType;
@@ -149,12 +132,12 @@ var
 begin
   // Loading without AAllowEmptyVersion proves the result is standalone
   Path := IncludeTrailingPathDelimiter(FTempDir) + 'flattened.xml';
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.Text := AXml;
     Lines.SaveToFile(Path);
   finally
-    Lines.Free;
+    Lines.Free();
   end;
   Result := TConfigLoader.LoadProjectXML(Path);
 end;
@@ -173,7 +156,7 @@ begin
     AssertEquals('Inherited version written', '2.1.0', Loaded.Version);
     AssertEquals('Author preserved', 'Someone', Loaded.Author);
   finally
-    Loaded.Free;
+    Loaded.Free();
   end;
 end;
 
@@ -183,21 +166,20 @@ var
   Xml, Flat: string;
 begin
   Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
-  Xml := StringReplace(MODULE_XML_NO_VERSION, '<name>gui-pkg</name>',
-    '<name>gui-pkg</name><version>2.1.0</version>', []);
+  Xml := Replace(MODULE_XML_NO_VERSION, '<name>gui-pkg</name>',
+    '<name>gui-pkg</name><version>2.1.0</version>');
 
   Flat := TProjectFlattener.FlattenProjectXml(Xml, Module.Config, FRegistry);
 
   AssertEquals('Exactly one <version> element', 1,
-    (Length(Flat) - Length(StringReplace(Flat, '<version>', '',
-      [rfReplaceAll]))) div Length('<version>'));
+    (Length(Flat) - Length(ReplaceAll(Flat, '<version>', ''))) div Length('<version>'));
 end;
 
 procedure TTestProjectFlattener.TestTranslatesLibraryModuleDependency;
 var
   Module: TModuleInfo;
   Loaded: TProjectConfig;
-  I: Integer;
+  I: Int;
   Found: Boolean;
 begin
   AddModule('lib-core', 'core-pkg', '3.1.0', ptLibrary);
@@ -218,7 +200,7 @@ begin
         Found := True;
     AssertTrue('Library sibling becomes a package dependency', Found);
   finally
-    Loaded.Free;
+    Loaded.Free();
   end;
 end;
 
@@ -226,7 +208,7 @@ procedure TTestProjectFlattener.TestPreservesExternalDependencies;
 var
   Module: TModuleInfo;
   Loaded: TProjectConfig;
-  I: Integer;
+  I: Int;
   Found: Boolean;
 begin
   AddModule('lib-core', 'core-pkg', '3.1.0', ptLibrary);
@@ -247,7 +229,7 @@ begin
         Found := True;
     AssertTrue('Existing external dependency kept', Found);
   finally
-    Loaded.Free;
+    Loaded.Free();
   end;
 end;
 
@@ -255,7 +237,7 @@ procedure TTestProjectFlattener.TestDropsNonLibraryModuleDependency;
 var
   Module: TModuleInfo;
   Loaded: TProjectConfig;
-  I: Integer;
+  I: Int;
 begin
   AddModule('lib-core', 'core-pkg', '3.1.0', ptLibrary);
   AddModule('some-tool', 'some-tool', '3.1.0', ptApplication);
@@ -270,7 +252,7 @@ begin
       AssertFalse('Application sibling must not become a dependency',
         Loaded.Dependencies[I].Name = 'some-tool');
   finally
-    Loaded.Free;
+    Loaded.Free();
   end;
 end;
 
@@ -290,7 +272,7 @@ begin
     on E: EModuleDependencyError do
     begin
       Raised := True;
-      AssertTrue('Error names the module', Pos('lib-vanished', E.Message) > 0);
+      AssertTrue('Error names the module', Pos('lib-vanished', E.Message) >= 0);
     end;
   end;
   AssertTrue('Unresolvable module dependency raises', Raised);
@@ -307,8 +289,8 @@ begin
   Module.Config.ModuleDependencies.Add('some-tool');
   Module.Config.ModuleDependencies.Add('lib-core');
 
-  Names := TStringList.Create;
-  Versions := TStringList.Create;
+  Names := TStringList.Create();
+  Versions := TStringList.Create();
   try
     TProjectFlattener.ResolveModuleDependencies(Module.Config, FRegistry,
       Names, Versions);
@@ -316,8 +298,8 @@ begin
     AssertEquals('core-pkg', Names[0]);
     AssertEquals('3.1.0', Versions[0]);
   finally
-    Versions.Free;
-    Names.Free;
+    Versions.Free();
+    Names.Free();
   end;
 end;
 
@@ -332,25 +314,25 @@ begin
   Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
   Module.Config.BuildConfig.OutputDirectory := 'target';
   ForceDirectories(Module.Path + '/src/main/pascal');
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.Text := MODULE_XML_NO_VERSION;
     Lines.SaveToFile(Module.Path + '/project.xml');
     Lines.Text := 'unit gui; interface implementation end.';
     Lines.SaveToFile(Module.Path + '/src/main/pascal/gui.pas');
   finally
-    Lines.Free;
+    Lines.Free();
   end;
 
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   SetCurrentDir(Module.Path);
   try
     Cmd := TSourcePackageCommand.Create(Module.Config, nil);
     try
       Cmd.ModuleRegistry := FRegistry;
-      AssertEquals('source-package succeeds', 0, Cmd.Execute);
+      AssertEquals('source-package succeeds', 0, Cmd.Execute());
     finally
-      Cmd.Free;
+      Cmd.Free();
     end;
   finally
     SetCurrentDir(SavedDir);
@@ -368,7 +350,7 @@ begin
     AssertEquals('Archived project.xml carries the inherited version',
       '2.1.0', Loaded.Version);
   finally
-    Loaded.Free;
+    Loaded.Free();
   end;
 end;
 
@@ -377,7 +359,7 @@ var
   Module: TModuleInfo;
   Lines: TStringList;
   SavedDir, ZipPath: string;
-  First, Second: TMemoryStream;
+  First, Second: string;
 
   procedure BuildArchive;
   var
@@ -386,9 +368,9 @@ var
     Cmd := TSourcePackageCommand.Create(Module.Config, nil);
     try
       Cmd.ModuleRegistry := FRegistry;
-      AssertEquals('source-package succeeds', 0, Cmd.Execute);
+      AssertEquals('source-package succeeds', 0, Cmd.Execute());
     finally
-      Cmd.Free;
+      Cmd.Free();
     end;
   end;
 
@@ -398,34 +380,29 @@ begin
   Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
   Module.Config.BuildConfig.OutputDirectory := 'target';
   ForceDirectories(Module.Path + '/src/main/pascal');
-  Lines := TStringList.Create;
+  Lines := TStringList.Create();
   try
     Lines.Text := MODULE_XML_NO_VERSION;
     Lines.SaveToFile(Module.Path + '/project.xml');
     Lines.Text := 'unit gui; interface implementation end.';
     Lines.SaveToFile(Module.Path + '/src/main/pascal/gui.pas');
   finally
-    Lines.Free;
+    Lines.Free();
   end;
   ZipPath := Module.Path + '/target/gui-pkg-2.1.0-src.zip';
 
-  First := TMemoryStream.Create;
-  Second := TMemoryStream.Create;
-  SavedDir := GetCurrentDir;
+  SavedDir := GetCurrentDir();
   SetCurrentDir(Module.Path);
   try
-    BuildArchive;
-    First.LoadFromFile(ZipPath);
+    BuildArchive();
+    First := ReadFile(ZipPath);
     Sleep(2100); // zip timestamps have 2-second resolution
-    BuildArchive;
-    Second.LoadFromFile(ZipPath);
-    AssertEquals('Archive size stable', First.Size, Second.Size);
-    AssertTrue('Archive bytes identical',
-      CompareMem(First.Memory, Second.Memory, First.Size));
+    BuildArchive();
+    Second := ReadFile(ZipPath);
+    AssertEquals('Archive size stable', Length(First), Length(Second));
+    AssertTrue('Archive bytes identical', First = Second);
   finally
     SetCurrentDir(SavedDir);
-    Second.Free;
-    First.Free;
   end;
 end;
 

@@ -10,12 +10,11 @@
 
 unit PasBuild.Test.Integration.Dependencies;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  StrUtils,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config,
   PasBuild.Repository,
@@ -48,6 +47,7 @@ type
 implementation
 
 uses
+  PasBuild.Test.Files,
   PasBuild.Utils;
 
 { TTestIntegrationInstallAndResolve }
@@ -62,25 +62,18 @@ procedure TTestIntegrationInstallAndResolve.InstallMockArtifact(
 var
   Metadata: TArtifactMetadata;
   DepArray: TMetadataDependencyArray;
-  I: Integer;
+  I: Int;
   UnitsDir, DummyFile: string;
-  F: TextFile;
 begin
   FRepo.EnsureDirectoryStructure(AName, AVersion, FTargetId);
 
   // Create dummy .ppu and .o files
   UnitsDir := FRepo.GetUnitsPath(AName, AVersion, FTargetId);
   DummyFile := IncludeTrailingPathDelimiter(UnitsDir) + AName + '.ppu';
-  AssignFile(F, DummyFile);
-  Rewrite(F);
-  WriteLn(F, '// dummy ppu');
-  CloseFile(F);
+  WriteFile(DummyFile, '// dummy ppu' + LineEnding);
 
   DummyFile := IncludeTrailingPathDelimiter(UnitsDir) + AName + '.o';
-  AssignFile(F, DummyFile);
-  Rewrite(F);
-  WriteLn(F, '// dummy obj');
-  CloseFile(F);
+  WriteFile(DummyFile, '// dummy obj' + LineEnding);
 
   // Build dependencies array (pairs: name, version, name, version, ...)
   SetLength(DepArray, Length(ADeps) div 2);
@@ -92,7 +85,7 @@ begin
     Inc(I, 2);
   end;
 
-  Metadata := TArtifactMetadata.Create;
+  Metadata := TArtifactMetadata.Create();
   try
     Metadata.Name := AName;
     Metadata.Version := AVersion;
@@ -101,39 +94,17 @@ begin
     Metadata.CompilerVersion := '3.2.2';
     Metadata.TargetCPU := 'x86_64';
     Metadata.TargetOS := 'linux';
-    Metadata.Timestamp := FormatDateTime('yyyy-mm-dd"T"hh:nn:ss', Now);
+    Metadata.Timestamp := TUtils.LocalTimestamp();
     Metadata.Dependencies := DepArray;
     FRepo.WriteMetadata(AName, AVersion, FTargetId, Metadata);
   finally
-    Metadata.Free;
+    Metadata.Free();
   end;
 end;
 
 procedure TTestIntegrationInstallAndResolve.RemoveDirRecursive(const ADir: string);
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
 begin
-  if not DirectoryExists(ADir) then
-    Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FullPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-          if (SearchRec.Attr and faDirectory) = faDirectory then
-            RemoveDirRecursive(FullPath)
-          else
-            DeleteFile(FullPath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  RemoveDir(ADir);
+  RemoveTreeIfExists(ADir);
 end;
 
 procedure TTestIntegrationInstallAndResolve.CleanupMockArtifact(
@@ -143,20 +114,20 @@ var
 begin
   RemoveDirRecursive(FRepo.GetArtifactPath(AName, AVersion, FTargetId));
   // Try to remove parent dirs if empty
-  NameDir := TLocalRepository.GetDefaultRoot + DirectorySeparator + AName;
+  NameDir := TLocalRepository.GetDefaultRoot() + DirectorySeparator + AName;
   RemoveDir(NameDir + DirectorySeparator + AVersion);
   RemoveDir(NameDir);
 end;
 
 procedure TTestIntegrationInstallAndResolve.SetUp;
 begin
-  FTargetId := TUtils.GetTargetQuadruplet;
-  FRepo := TLocalRepository.Create;
+  FTargetId := TUtils.GetTargetQuadruplet();
+  FRepo := TLocalRepository.Create();
 end;
 
 procedure TTestIntegrationInstallAndResolve.TearDown;
 begin
-  FRepo.Free;
+  FRepo.Free();
 end;
 
 procedure TTestIntegrationInstallAndResolve.TestInstallThenResolveConsumer;
@@ -175,11 +146,11 @@ begin
       AssertEquals('Dependency name', 'test-lib', Config.Dependencies[0].Name);
 
       // Resolve dependencies
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
 
       // Verify resolved paths contain the library units path
@@ -190,7 +161,7 @@ begin
       AssertEquals('Resolved path should match repository units path',
         ExpectedUnitsPath, Config.BuildConfig.ResolvedModulePaths[0]);
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-lib', '1.0.0');
@@ -208,7 +179,7 @@ begin
   Config := TConfigLoader.LoadProjectXML(
     GetFixturePath('consumer-missing-dep-project.xml'));
   try
-    Resolver := TDependencyResolver.Create;
+    Resolver := TDependencyResolver.Create();
     try
       try
         Resolver.ResolveDependencies(Config);
@@ -217,18 +188,18 @@ begin
         begin
           ExceptionRaised := True;
           AssertTrue('Error should mention dependency name',
-            Pos('nonexistent-lib', E.Message) > 0);
+            Pos('nonexistent-lib', E.Message) >= 0);
           AssertTrue('Error should suggest install',
-            Pos('install', LowerCase(E.Message)) > 0);
+            Pos('install', LowerCase(E.Message)) >= 0);
         end;
       end;
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
 
     AssertTrue('Should fail when dependency not installed', ExceptionRaised);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -238,7 +209,7 @@ var
   Resolver: TDependencyResolver;
   BaseUnitsPath, MidUnitsPath: string;
   FoundBase, FoundMid: Boolean;
-  I: Integer;
+  I: Int;
 begin
   { Install base-lib (no deps) and mid-lib (depends on base-lib),
     then resolve consumer that only declares mid-lib }
@@ -251,11 +222,11 @@ begin
       AssertEquals('Consumer declares 1 direct dependency', 1,
         Config.Dependencies.Count);
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
 
       // Should have both mid-lib and base-lib paths (transitive)
@@ -279,7 +250,7 @@ begin
       AssertTrue('Should include transitive dependency (base-lib)', FoundBase);
       AssertTrue('Should include direct dependency (mid-lib)', FoundMid);
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-base-lib', '1.0.0');
@@ -309,23 +280,23 @@ begin
     try
       AssertEquals('Metadata name should match', 'test-lib', Metadata.Name);
     finally
-      Metadata.Free;
+      Metadata.Free();
     end;
 
     // Resolve consumer
     Config := TConfigLoader.LoadProjectXML(GetFixturePath('consumer-project.xml'));
     try
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
 
       AssertEquals('Should resolve after overwrite', 1,
         Config.BuildConfig.ResolvedModulePaths.Count);
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-lib', '1.0.0');
@@ -348,11 +319,11 @@ begin
       AssertEquals('No resolved paths before resolution', 0,
         Config.BuildConfig.ResolvedModulePaths.Count);
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
 
       // After resolution, path should be in ResolvedModulePaths
@@ -361,13 +332,13 @@ begin
 
       UnitsPath := Config.BuildConfig.ResolvedModulePaths[0];
       AssertTrue('Path should contain artifact name',
-        Pos('test-lib', UnitsPath) > 0);
+        Pos('test-lib', UnitsPath) >= 0);
       AssertTrue('Path should contain version',
-        Pos('1.0.0', UnitsPath) > 0);
+        Pos('1.0.0', UnitsPath) >= 0);
       AssertTrue('Path should end with units',
-        Copy(UnitsPath, Length(UnitsPath) - 4, 5) = 'units');
+        EndsStr('units', UnitsPath));
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-lib', '1.0.0');
@@ -384,19 +355,19 @@ begin
   try
     Config := TConfigLoader.LoadProjectXML(GetFixturePath('consumer-project.xml'));
     try
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.Verbose := True;
         Resolver.ResolveDependencies(Config);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
 
       // If we get here without exception, verbose mode works
       AssertEquals('Should resolve in verbose mode', 1,
         Config.BuildConfig.ResolvedModulePaths.Count);
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-lib', '1.0.0');

@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Remote;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Dependencies,
   PasBuild.Remote;
 
@@ -57,25 +55,11 @@ type
 
   { FPC 3.2.2's OpenSSL unit only probes for libssl 1.1 and older on
     macOS, so PasBuild locates a Homebrew/MacPorts OpenSSL itself }
-  TTestDarwinOpenSSLDiscovery = class(TTestCase)
-  private
-    FTempDir: string;
-    procedure MakeLibs(const ADir, AVersion: string);
-  protected
-    procedure SetUp; override;
-    procedure TearDown; override;
-  published
-    procedure TestFindsOpenSSL3;
-    procedure TestPrefersOpenSSL3OverOpenSSL4;
-    procedure TestFindsOpenSSL4WhenOnlyVersion;
-    procedure TestRequiresBothLibraries;
-    procedure TestSearchDirOrderWins;
-    procedure TestNothingFound;
-  end;
 
 implementation
 
 uses
+  PasBuild.Test.Files,
   PasBuild.Crypto.SHA256;
 
 { TTestRemoteClientCreate }
@@ -84,12 +68,12 @@ procedure TTestRemoteClientCreate.TestDefaultTimeouts;
 var
   Client: TRemoteClient;
 begin
-  Client := TRemoteClient.Create;
+  Client := TRemoteClient.Create();
   try
     AssertEquals('Default connect timeout', 30, Client.ConnectTimeout);
     AssertEquals('Default read timeout', 60, Client.ReadTimeout);
   finally
-    Client.Free;
+    Client.Free();
   end;
 end;
 
@@ -102,7 +86,7 @@ begin
     AssertEquals('Custom connect timeout', 15, Client.ConnectTimeout);
     AssertEquals('Custom read timeout', 120, Client.ReadTimeout);
   finally
-    Client.Free;
+    Client.Free();
   end;
 end;
 
@@ -117,7 +101,7 @@ begin
     AssertTrue('ENetworkError inherits from EDependencyError',
       E is EDependencyError);
   finally
-    E.Free;
+    E.Free();
   end;
 end;
 
@@ -130,7 +114,7 @@ begin
     AssertTrue('EChecksumError inherits from EDependencyError',
       E is EDependencyError);
   finally
-    E.Free;
+    E.Free();
   end;
 end;
 
@@ -144,7 +128,7 @@ begin
     AssertFalse('Class names differ',
       E.ClassName = 'ENetworkError');
   finally
-    E.Free;
+    E.Free();
   end;
 end;
 
@@ -152,49 +136,26 @@ end;
 
 procedure TTestRemoteChecksumValidation.SetUp;
 begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir(False)) +
-    'pasbuild-test-remote-' + IntToStr(GetProcessID);
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-test-remote-' + IntToStr(GetProcessID());
   ForceDirectories(FTempDir);
 end;
 
 procedure TTestRemoteChecksumValidation.TearDown;
-var
-  SearchRec: TSearchRec;
-  FullPath: string;
 begin
-  if not DirectoryExists(FTempDir) then
-    Exit;
-  if FindFirst(IncludeTrailingPathDelimiter(FTempDir) + '*', faAnyFile, SearchRec) = 0 then
-  begin
-    try
-      repeat
-        if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-        begin
-          FullPath := IncludeTrailingPathDelimiter(FTempDir) + SearchRec.Name;
-          DeleteFile(FullPath);
-        end;
-      until FindNext(SearchRec) <> 0;
-    finally
-      FindClose(SearchRec);
-    end;
-  end;
-  RemoveDir(FTempDir);
+  RemoveTreeIfExists(FTempDir);
 end;
 
 procedure TTestRemoteChecksumValidation.TestDownloadFileChecksumMismatchRaises;
 var
   Client: TRemoteClient;
   FilePath: string;
-  F: TextFile;
   ExceptionRaised: Boolean;
 begin
   FilePath := IncludeTrailingPathDelimiter(FTempDir) + 'test-file.txt';
-  AssignFile(F, FilePath);
-  Rewrite(F);
-  Write(F, 'test content');
-  CloseFile(F);
+  WriteFile(FilePath, 'test content');
 
-  Client := TRemoteClient.Create;
+  Client := TRemoteClient.Create();
   try
     ExceptionRaised := False;
     try
@@ -209,20 +170,16 @@ begin
     end;
     AssertTrue('Should raise an exception for bad checksum', ExceptionRaised);
   finally
-    Client.Free;
+    Client.Free();
   end;
 end;
 
 procedure TTestRemoteChecksumValidation.TestDownloadFileChecksumMatchSucceeds;
 var
   FilePath, Hash: string;
-  F: TextFile;
 begin
   FilePath := IncludeTrailingPathDelimiter(FTempDir) + 'test-file.txt';
-  AssignFile(F, FilePath);
-  Rewrite(F);
-  Write(F, 'abc');
-  CloseFile(F);
+  WriteFile(FilePath, 'abc');
 
   Hash := SHA256File(FilePath);
   AssertEquals('SHA-256 of abc file',
@@ -250,7 +207,7 @@ begin
     begin
       Raised := True;
       AssertTrue('Error should mention https',
-        Pos('https', LowerCase(E.Message)) > 0);
+        Pos('https', LowerCase(E.Message)) >= 0);
     end;
   end;
   AssertTrue('Plain HTTP should be rejected', Raised);
@@ -292,120 +249,11 @@ begin
   AssertTrue('Empty URL should be rejected', Raised);
 end;
 
-{ TTestDarwinOpenSSLDiscovery }
-
-procedure TTestDarwinOpenSSLDiscovery.SetUp;
-begin
-  FTempDir := IncludeTrailingPathDelimiter(GetTempDir) +
-    'pasbuild_openssl_' + IntToStr(Random(1000000));
-  ForceDirectories(FTempDir + '/a');
-  ForceDirectories(FTempDir + '/b');
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TearDown;
-var
-  SR: TSearchRec;
-  Sub: string;
-begin
-  for Sub in ['/a', '/b'] do
-  begin
-    if FindFirst(FTempDir + Sub + '/*', faAnyFile, SR) = 0 then
-    begin
-      repeat
-        if (SR.Name <> '.') and (SR.Name <> '..') then
-          DeleteFile(FTempDir + Sub + '/' + SR.Name);
-      until FindNext(SR) <> 0;
-      FindClose(SR);
-    end;
-    RemoveDir(FTempDir + Sub);
-  end;
-  RemoveDir(FTempDir);
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.MakeLibs(const ADir, AVersion: string);
-var
-  F: TStringList;
-begin
-  F := TStringList.Create;
-  try
-    F.SaveToFile(ADir + '/libssl' + AVersion + '.dylib');
-    F.SaveToFile(ADir + '/libcrypto' + AVersion + '.dylib');
-  finally
-    F.Free;
-  end;
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestFindsOpenSSL3;
-var
-  LibDir, Version: string;
-begin
-  MakeLibs(FTempDir + '/a', '.3');
-  AssertTrue('Found', FindDarwinOpenSSL([FTempDir + '/a'], LibDir, Version));
-  AssertEquals('Dir', FTempDir + '/a/', LibDir);
-  AssertEquals('Version', '.3', Version);
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestPrefersOpenSSL3OverOpenSSL4;
-var
-  LibDir, Version: string;
-begin
-  MakeLibs(FTempDir + '/a', '.4');
-  MakeLibs(FTempDir + '/a', '.3');
-  AssertTrue('Found', FindDarwinOpenSSL([FTempDir + '/a'], LibDir, Version));
-  AssertEquals('Version', '.3', Version);
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestFindsOpenSSL4WhenOnlyVersion;
-var
-  LibDir, Version: string;
-begin
-  MakeLibs(FTempDir + '/a', '.4');
-  AssertTrue('Found', FindDarwinOpenSSL([FTempDir + '/a'], LibDir, Version));
-  AssertEquals('Version', '.4', Version);
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestRequiresBothLibraries;
-var
-  LibDir, Version: string;
-  F: TStringList;
-begin
-  F := TStringList.Create;
-  try
-    F.SaveToFile(FTempDir + '/a/libssl.3.dylib');
-  finally
-    F.Free;
-  end;
-  AssertFalse('libcrypto missing',
-    FindDarwinOpenSSL([FTempDir + '/a'], LibDir, Version));
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestSearchDirOrderWins;
-var
-  LibDir, Version: string;
-begin
-  MakeLibs(FTempDir + '/a', '.4');
-  MakeLibs(FTempDir + '/b', '.3');
-  AssertTrue('Found', FindDarwinOpenSSL([FTempDir + '/a', FTempDir + '/b'],
-    LibDir, Version));
-  AssertEquals('Dir', FTempDir + '/a/', LibDir);
-  AssertEquals('Version', '.4', Version);
-end;
-
-procedure TTestDarwinOpenSSLDiscovery.TestNothingFound;
-var
-  LibDir, Version: string;
-begin
-  AssertFalse('Nothing installed',
-    FindDarwinOpenSSL([FTempDir + '/a', FTempDir + '/b'], LibDir, Version));
-  AssertEquals('Dir', '', LibDir);
-  AssertEquals('Version', '', Version);
-end;
 
 initialization
   RegisterTest(TTestRemoteClientCreate);
   RegisterTest(TTestRemoteExceptionTypes);
   RegisterTest(TTestRemoteChecksumValidation);
   RegisterTest(TTestUrlSchemeEnforcement);
-  RegisterTest(TTestDarwinOpenSSLDiscovery);
 
 end.

@@ -201,8 +201,8 @@ begin
   end;
 
   // Handle "after:<goal>" format
-  if Pos('after:', LowerCase(PhaseLine)) = 0 then
-    Delete(PhaseLine, 1, Length('after:'));
+  if StartsStr('after:', LowerCase(PhaseLine)) then
+    PhaseLine := Copy(PhaseLine, Length('after:'), Length(PhaseLine) - Length('after:'));
 
   // Parse the goal name
   Result.AfterGoal := TArgumentParser.GoalFromString(PhaseLine);

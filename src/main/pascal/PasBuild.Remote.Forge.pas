@@ -183,84 +183,91 @@ begin
   Result := ftUnknown;
 end;
 
+{ AText without one trailing '/'. }
+function WithoutTrailingSlash(const AText: string): string;
+begin
+  Result := AText;
+  if EndsStr('/', Result) then
+    Result := Copy(Result, 0, Length(Result) - 1);
+end;
+
+{ AText after the first AMarker in it; '' when AMarker is not there. }
+function After(const AText, AMarker: string): string;
+var
+  P: Int;
+begin
+  P := Pos(AMarker, AText);
+  if P < 0 then
+    Exit('');
+  Result := Copy(AText, P + Length(AMarker), Length(AText) - P - Length(AMarker));
+end;
+
+{ AText up to the first '/' in it (all of AText when there is none). }
+function BeforeSlash(const AText: string): string;
+var
+  P: Int;
+begin
+  P := Pos('/', AText);
+  if P < 0 then
+    Result := AText
+  else
+    Result := Copy(AText, 0, P);
+end;
+
+{ 'owner/repo/...' split into AOwner and ARepo; both stay '' when there is
+  no '/'. }
+procedure SplitOwnerRepo(const APath: string; out AOwner, ARepo: string);
+var
+  P: Int;
+begin
+  AOwner := '';
+  ARepo := '';
+  P := Pos('/', APath);
+  if P < 0 then
+    Exit;
+  AOwner := Copy(APath, 0, P);
+  ARepo := BeforeSlash(Copy(APath, P + 1, Length(APath) - P - 1));
+end;
+
 static procedure TForgeDetector.ParseGitHubRepo(const AUrl: string;
   out AOwner, ARepo: string);
 var
-  Path, CleanUrl: string;
-  SlashPos: Int;
+  CleanUrl: string;
 begin
   AOwner := '';
   ARepo := '';
 
-  CleanUrl := AUrl;
-  if (CleanUrl <> '') and (CleanUrl[Length(CleanUrl)] = '/') then
-    Delete(CleanUrl, Length(CleanUrl), 1);
+  CleanUrl := WithoutTrailingSlash(AUrl);
   if CleanUrl = '' then
     Exit;
 
   if Pos('raw.githubusercontent.com', CleanUrl) >= 0 then
-  begin
-    Path := Copy(CleanUrl, Pos('raw.githubusercontent.com/', CleanUrl) +
-      Length('raw.githubusercontent.com/'), MaxInt);
-    SlashPos := Pos('/', Path);
-    if SlashPos > 0 then
-    begin
-      AOwner := Copy(Path, 0, SlashPos - 1);
-      Path := Copy(Path, SlashPos + 1, MaxInt);
-      SlashPos := Pos('/', Path);
-      if SlashPos > 0 then
-        ARepo := Copy(Path, 0, SlashPos - 1)
-      else
-        ARepo := Path;
-    end;
-  end
+    SplitOwnerRepo(After(CleanUrl, 'raw.githubusercontent.com/'), AOwner, ARepo)
   else if Pos('github.com', CleanUrl) >= 0 then
-  begin
-    Path := Copy(CleanUrl, Pos('github.com/', CleanUrl) +
-      Length('github.com/'), MaxInt);
-    SlashPos := Pos('/', Path);
-    if SlashPos > 0 then
-    begin
-      AOwner := Copy(Path, 0, SlashPos - 1);
-      ARepo := Copy(Path, SlashPos + 1, MaxInt);
-      SlashPos := Pos('/', ARepo);
-      if SlashPos > 0 then
-        ARepo := Copy(ARepo, 0, SlashPos - 1);
-    end;
-  end;
+    SplitOwnerRepo(After(CleanUrl, 'github.com/'), AOwner, ARepo);
 end;
 
 static procedure TForgeDetector.ParseGiteaRepo(const AUrl: string;
   out AOwner, ARepo: string);
 var
   Path: string;
-  SlashPos, HostEnd: Int;
+  SlashPos: Int;
 begin
   AOwner := '';
   ARepo := '';
 
-  HostEnd := Pos('://', AUrl);
-  if HostEnd = 0 then Exit;
-  Path := Copy(AUrl, HostEnd + 3, MaxInt);
-
+  if Pos('://', AUrl) < 0 then
+    Exit;
+  // Past the scheme, then past the host
+  Path := After(AUrl, '://');
   SlashPos := Pos('/', Path);
-  if SlashPos = 0 then Exit;
-  Path := Copy(Path, SlashPos + 1, MaxInt);
-
-  if (Path <> '') and (Path[Length(Path)] = '/') then
-    Delete(Path, Length(Path), 1);
+  if SlashPos < 0 then
+    Exit;
+  Path := WithoutTrailingSlash(Copy(Path, SlashPos + 1, Length(Path) - SlashPos - 1));
   if Path = '' then
     Exit;
 
-  SlashPos := Pos('/', Path);
-  if SlashPos > 0 then
-  begin
-    AOwner := Copy(Path, 0, SlashPos - 1);
-    ARepo := Copy(Path, SlashPos + 1, MaxInt);
-    SlashPos := Pos('/', ARepo);
-    if SlashPos > 0 then
-      ARepo := Copy(ARepo, 0, SlashPos - 1);
-  end;
+  SplitOwnerRepo(Path, AOwner, ARepo);
 end;
 
 static function TForgeDetector.GetTokenEnvVar(AForge: TForgeType): string;

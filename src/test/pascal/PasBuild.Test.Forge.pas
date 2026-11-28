@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Forge;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, fpjson, jsonparser, base64,
+  Classes, SysUtils, blaise.testing, Json.Types, Json.Reader, Encoding.Base64,
   PasBuild.Remote.Forge;
 
 type
@@ -61,8 +59,8 @@ type
     procedure TestParseGiteaEmptyUrlSafe;
   end;
 
-  { GitHub API request bodies must be well-formed JSON with base64 file
-    content - built via fpjson, never by string concatenation }
+  { GitHub API request bodies must be well-formed JSON with Encoding.Base64 file
+    content - built via Json.Types, never by string concatenation }
   TTestForgeRequestBodies = class(TTestCase)
   published
     procedure TestCreateRefBody;
@@ -297,7 +295,7 @@ begin
       Json.FindPath('ref').AsString);
     AssertEquals('sha', 'abc123def', Json.FindPath('sha').AsString);
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 
@@ -310,14 +308,14 @@ begin
   Json := GetJSON(TGitHubForge.BuildContentsBody(
     'publish: mylib 1.0.0', Content, 'publish/mylib-1.0.0', ''));
   try
-    AssertEquals('content must be base64 of the file body',
-      EncodeStringBase64(Content), Json.FindPath('content').AsString);
+    AssertEquals('content must be Encoding.Base64 of the file body',
+      Base64Encode(Content), Json.FindPath('content').AsString);
     AssertEquals('message', 'publish: mylib 1.0.0',
       Json.FindPath('message').AsString);
     AssertEquals('branch', 'publish/mylib-1.0.0',
       Json.FindPath('branch').AsString);
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 
@@ -330,7 +328,7 @@ begin
     AssertNull('sha must be absent when creating a new file',
       Json.FindPath('sha'));
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 
@@ -344,7 +342,7 @@ begin
   try
     AssertEquals('sha', 'existingsha123', Json.FindPath('sha').AsString);
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 
@@ -357,16 +355,16 @@ begin
   Body := 'Line one.' + LineEnding + LineEnding + 'Line two.';
   Raw := TGitHubForge.BuildPullRequestBody('title', Body, 'user:branch', 'main');
 
-  // Raw newlines are illegal inside JSON strings; fpjson must escape them
-  AssertEquals('No raw LF in serialized JSON', 0, Pos(#10, Raw));
-  AssertEquals('No raw CR in serialized JSON', 0, Pos(#13, Raw));
+  // Raw newlines are illegal inside JSON strings; Json.Types must escape them
+  AssertEquals('No raw LF in serialized JSON', -1, Pos(#10, Raw));
+  AssertEquals('No raw CR in serialized JSON', -1, Pos(#13, Raw));
 
   Json := GetJSON(Raw);
   try
     AssertEquals('Body must round-trip', Body,
       Json.FindPath('body').AsString);
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 
@@ -383,7 +381,7 @@ begin
     AssertEquals('title', 'publish: mylib 1.0.0',
       Json.FindPath('title').AsString);
   finally
-    Json.Free;
+    Json.Free();
   end;
 end;
 

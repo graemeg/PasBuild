@@ -327,7 +327,7 @@ def add_overload(path, cls, method):
     return changed
 
 
-MISSING_UNIT = re.compile(r"is declared in unit '([\w.]+)', which is not in the uses clause\) at line \d+ col \d+ in (\S+)")
+MISSING_UNIT = re.compile(r"(?:is declared in unit '([\w.]+)', which is not in the uses clause|it is in unit ([\w.]+): add 'uses [\w.]+')\) at line \d+ col \d+ in (\S+)")
 
 
 def add_unit(path, unit):
@@ -356,9 +356,10 @@ def fixcalls(compiler, program, unitdirs, limit):
         out = r.stdout + r.stderr
         u = MISSING_UNIT.search(out)
         if u:
-            path = unit_file(u.group(2), program, unitdirs)
-            if add_unit(path, u.group(1)):
-                print(f'{path}: uses {u.group(1)}')
+            unit = u.group(1) or u.group(2)
+            path = unit_file(u.group(3), program, unitdirs)
+            if add_unit(path, unit):
+                print(f'{path}: uses {unit}')
                 continue
         o = OVERLOAD.search(out)
         if o:

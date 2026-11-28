@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Config.Dependencies;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config;
 
@@ -51,7 +49,7 @@ begin
   try
     AssertEquals('Dependencies list should be empty', 0, Config.Dependencies.Count);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -65,7 +63,7 @@ begin
     AssertEquals('Dependency name', 'fpgui-framework', Config.Dependencies[0].Name);
     AssertEquals('Dependency version', '1.0.0', Config.Dependencies[0].Version);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -81,7 +79,7 @@ begin
     AssertEquals('Second dep name', 'my-utils', Config.Dependencies[1].Name);
     AssertEquals('Second dep version', '2.1.0', Config.Dependencies[1].Version);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -99,13 +97,13 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Error should mention name',
-        Pos('name', LowerCase(E.Message)) > 0);
+        Pos('name', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Missing dep name should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestConfigDependencies.TestParseMissingDepVersion;
@@ -122,13 +120,13 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Error should mention version',
-        Pos('version', LowerCase(E.Message)) > 0);
+        Pos('version', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Missing dep version should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestConfigDependencies.TestParseDuplicateDependency;
@@ -145,13 +143,13 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Error should mention duplicate',
-        Pos('duplicate', LowerCase(E.Message)) > 0);
+        Pos('duplicate', LowerCase(E.Message)) >= 0);
     end;
   end;
 
   AssertTrue('Duplicate dependency should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 procedure TTestConfigDependencies.TestParseInvalidDepNameCharacters;
@@ -170,13 +168,13 @@ begin
     begin
       ExceptionRaised := True;
       AssertTrue('Error should mention the invalid name',
-        Pos('evil-lib', E.Message) > 0);
+        Pos('evil-lib', E.Message) >= 0);
     end;
   end;
 
   AssertTrue('Invalid dependency name should raise exception', ExceptionRaised);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 initialization

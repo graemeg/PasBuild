@@ -113,8 +113,16 @@ begin
 end;
 
 function TBlaiseBackend.SourceFlag(const APath: string): string;
+var
+  Dir: string;
 begin
   Result := '--source ' + APath;
+  { FPC searches the program's own directory before any -Fu path; Blaise
+    searches only --unit-path, in order.  Naming the directory here, ahead of
+    the unit paths that follow, keeps FPC's lookup order. }
+  Dir := ExcludeTrailingPathDelimiter(ExtractFilePath(APath));
+  if Dir <> '' then
+    Result := Result + ' --unit-path ' + Dir;
 end;
 
 function TBlaiseBackend.OutputFlags(const AOutputDir, AExeName: string): string;

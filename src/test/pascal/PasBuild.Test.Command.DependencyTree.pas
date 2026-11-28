@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Command.DependencyTree;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Command.DependencyTree;
 
@@ -45,25 +43,25 @@ var
   Module: TModuleInfo;
   Config: TProjectConfig;
 begin
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
 
   { lib-core: no dependencies }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'lib-core';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptLibrary;
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'lib-core';
   Module.Path := '/tmp/test-lib-core';
   Module.Config := Config;
   Registry.RegisterModule(Module);
 
   { lib-ui: depends on lib-core (module) }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'lib-ui';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptLibrary;
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'lib-ui';
   Module.Path := '/tmp/test-lib-ui';
   Module.Config := Config;
@@ -71,12 +69,12 @@ begin
   Registry.RegisterModule(Module);
 
   { my-app: depends on lib-ui (module) and some-ext:2.0.0 (external) }
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   Config.Name := 'my-app';
   Config.Version := '1.0.0';
   Config.BuildConfig.ProjectType := ptApplication;
   Config.Dependencies.Add(TDependencyInfo.Create('some-ext', '2.0.0'));
-  Module := TModuleInfo.Create;
+  Module := TModuleInfo.Create();
   Module.Name := 'my-app';
   Module.Path := '/tmp/test-my-app';
   Module.Config := Config;
@@ -91,21 +89,21 @@ procedure TTestDependencyTreeCommand.TestSingleModuleNoDeps;
 var
   Config: TProjectConfig;
   Command: TDependencyTreeCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'simple-app';
     Config.Version := '1.0.0';
     Command := TDependencyTreeCommand.Create(Config, nil);
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Single-module with no deps should return 0', 0, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -114,9 +112,9 @@ procedure TTestDependencyTreeCommand.TestSingleModuleWithExternalDeps;
 var
   Config: TProjectConfig;
   Command: TDependencyTreeCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Name := 'my-consumer';
     Config.Version := '2.1.0';
@@ -124,13 +122,13 @@ begin
     Config.Dependencies.Add(TDependencyInfo.Create('lib-beta', '3.2.1'));
     Command := TDependencyTreeCommand.Create(Config, nil);
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Single-module with external deps should return 0', 0, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -140,10 +138,10 @@ var
   AggregatorConfig: TProjectConfig;
   Registry: TModuleRegistry;
   Command: TDependencyTreeCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  AggregatorConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggregatorConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggregatorConfig.Name := 'my-project';
     AggregatorConfig.Version := '1.0.0';
@@ -151,14 +149,14 @@ begin
     Command := TDependencyTreeCommand.CreateMultiModule(
       AggregatorConfig, nil, Registry, '');
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Multi-module all-modules should return 0', 0, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggregatorConfig.Free;
+    Registry.Free();
+    AggregatorConfig.Free();
   end;
 end;
 
@@ -168,10 +166,10 @@ var
   AggregatorConfig: TProjectConfig;
   Registry: TModuleRegistry;
   Command: TDependencyTreeCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  AggregatorConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggregatorConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggregatorConfig.Name := 'my-project';
     AggregatorConfig.Version := '1.0.0';
@@ -179,14 +177,14 @@ begin
     Command := TDependencyTreeCommand.CreateMultiModule(
       AggregatorConfig, nil, Registry, 'my-app');
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Multi-module with valid -m should return 0', 0, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggregatorConfig.Free;
+    Registry.Free();
+    AggregatorConfig.Free();
   end;
 end;
 
@@ -196,10 +194,10 @@ var
   AggregatorConfig: TProjectConfig;
   Registry: TModuleRegistry;
   Command: TDependencyTreeCommand;
-  ExitCode: Integer;
+  ExitCode: Int;
 begin
-  AggregatorConfig := TProjectConfig.Create;
-  Registry := BuildThreeModuleRegistry;
+  AggregatorConfig := TProjectConfig.Create();
+  Registry := BuildThreeModuleRegistry();
   try
     AggregatorConfig.Name := 'my-project';
     AggregatorConfig.Version := '1.0.0';
@@ -207,14 +205,14 @@ begin
     Command := TDependencyTreeCommand.CreateMultiModule(
       AggregatorConfig, nil, Registry, 'nonexistent-module');
     try
-      ExitCode := Command.Execute;
+      ExitCode := Command.Execute();
       AssertEquals('Multi-module with invalid -m should return 1', 1, ExitCode);
     finally
-      Command.Free;
+      Command.Free();
     end;
   finally
-    Registry.Free;
-    AggregatorConfig.Free;
+    Registry.Free();
+    AggregatorConfig.Free();
   end;
 end;
 

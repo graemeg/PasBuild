@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.FindProjectRoot;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Config;
 
@@ -66,9 +64,9 @@ begin
   AssertTrue('Should find aggregator root',
     Root <> '');
   AssertTrue('Root should end with find-root',
-    Pos('find-root', Root) > 0);
+    Pos('find-root', Root) >= 0);
   AssertTrue('Root should not contain docview',
-    Pos('docview', Root) = 0);
+    Pos('docview', Root) < 0);
 end;
 
 procedure TTestFindProjectRoot.TestFindsRootFromNestedModuleDirectory;
@@ -79,9 +77,9 @@ begin
   AssertTrue('Should find top-level aggregator root',
     Root <> '');
   AssertTrue('Root should end with find-root-nested',
-    Pos('find-root-nested', Root) > 0);
+    Pos('find-root-nested', Root) >= 0);
   AssertTrue('Root should not contain apps/editor',
-    Pos('editor', Root) = 0);
+    Pos('editor', Root) < 0);
 end;
 
 procedure TTestFindProjectRoot.TestReturnsEmptyWhenNoParentAggregator;
@@ -126,9 +124,9 @@ var
   Registry: TModuleRegistry;
   Module, Found: TModuleInfo;
 begin
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
   try
-    Module := TModuleInfo.Create;
+    Module := TModuleInfo.Create();
     Module.Name := 'fpgui-docview';
     Module.Path := '/projects/fpgui/docview';
     Registry.RegisterModule(Module);
@@ -137,7 +135,7 @@ begin
     AssertNotNull('Should find module by directory basename', Found);
     AssertEquals('Should return correct module', 'fpgui-docview', Found.Name);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -146,9 +144,9 @@ var
   Registry: TModuleRegistry;
   Module, Found: TModuleInfo;
 begin
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
   try
-    Module := TModuleInfo.Create;
+    Module := TModuleInfo.Create();
     Module.Name := 'fpgui-docview';
     Module.Path := '/projects/fpgui/docview';
     Registry.RegisterModule(Module);
@@ -156,7 +154,7 @@ begin
     Found := Registry.FindModuleByDirName('nonexistent');
     AssertNull('Should return nil for unknown directory name', Found);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -165,9 +163,9 @@ var
   Registry: TModuleRegistry;
   Module, Found: TModuleInfo;
 begin
-  Registry := TModuleRegistry.Create;
+  Registry := TModuleRegistry.Create();
   try
-    Module := TModuleInfo.Create;
+    Module := TModuleInfo.Create();
     Module.Name := 'fpgui-docview';
     Module.Path := '/projects/fpgui/docview';
     Registry.RegisterModule(Module);
@@ -175,7 +173,7 @@ begin
     Found := Registry.FindModuleByDirName('fpgui-docview');
     AssertNull('Should not match module name when directory differs', Found);
   finally
-    Registry.Free;
+    Registry.Free();
   end;
 end;
 
@@ -208,9 +206,9 @@ begin
 
   AssertTrue('Missing version should raise exception', ExceptionRaised);
   AssertTrue('Error should mention running from project root',
-    Pos('root', LowerCase(ErrorMsg)) > 0);
+    Pos('root', LowerCase(ErrorMsg)) >= 0);
   if Assigned(Config) then
-    Config.Free;
+    Config.Free();
 end;
 
 initialization

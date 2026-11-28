@@ -45,8 +45,8 @@ begin
   TUtils.ExecuteProcessWithCapture(AExecutable + ' --help', Output);
   FirstLine := Output;
   P := Pos(LineEnding, FirstLine);
-  if P > 0 then
-    FirstLine := Copy(FirstLine, 0, P - 1);
+  if P >= 0 then
+    FirstLine := Copy(FirstLine, 0, P);
 
   if Pos('Blaise', FirstLine) >= 0 then
     Result := TBlaiseBackend.Create(AExecutable)

@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Dependencies;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.Repository,
   PasBuild.Settings,
@@ -76,6 +74,7 @@ type
 implementation
 
 uses
+  PasBuild.Test.Files,
   PasBuild.Utils;
 
 { TTestDependencyResolver }
@@ -85,9 +84,8 @@ procedure TTestDependencyResolver.InstallMockArtifact(const AName, AVersion: str
 var
   Metadata: TArtifactMetadata;
   DepArray: TMetadataDependencyArray;
-  I: Integer;
+  I: Int;
   UnitsDir, DummyFile: string;
-  F: TextFile;
 begin
   // Create directory structure
   FRepo.EnsureDirectoryStructure(AName, AVersion, FTargetId);
@@ -95,10 +93,7 @@ begin
   // Create a dummy .ppu file so the artifact looks real
   UnitsDir := FRepo.GetUnitsPath(AName, AVersion, FTargetId);
   DummyFile := IncludeTrailingPathDelimiter(UnitsDir) + AName + '.ppu';
-  AssignFile(F, DummyFile);
-  Rewrite(F);
-  WriteLn(F, '// dummy');
-  CloseFile(F);
+  WriteFile(DummyFile, '// dummy' + LineEnding);
 
   // Build dependencies array (pairs of name:version)
   SetLength(DepArray, Length(ADeps) div 2);
@@ -111,7 +106,7 @@ begin
   end;
 
   // Write metadata
-  Metadata := TArtifactMetadata.Create;
+  Metadata := TArtifactMetadata.Create();
   try
     Metadata.Name := AName;
     Metadata.Version := AVersion;
@@ -124,55 +119,27 @@ begin
     Metadata.Dependencies := DepArray;
     FRepo.WriteMetadata(AName, AVersion, FTargetId, Metadata);
   finally
-    Metadata.Free;
+    Metadata.Free();
   end;
 end;
 
 procedure TTestDependencyResolver.CleanupMockArtifact(const AName, AVersion: string);
 var
   ArtifactPath: string;
-
-  procedure RemoveDirRecursive(const ADir: string);
-  var
-    SearchRec: TSearchRec;
-    FullPath: string;
-  begin
-    if not DirectoryExists(ADir) then
-      Exit;
-    if FindFirst(IncludeTrailingPathDelimiter(ADir) + '*', faAnyFile, SearchRec) = 0 then
-    begin
-      try
-        repeat
-          if (SearchRec.Name <> '.') and (SearchRec.Name <> '..') then
-          begin
-            FullPath := IncludeTrailingPathDelimiter(ADir) + SearchRec.Name;
-            if (SearchRec.Attr and faDirectory) = faDirectory then
-              RemoveDirRecursive(FullPath)
-            else
-              DeleteFile(FullPath);
-          end;
-        until FindNext(SearchRec) <> 0;
-      finally
-        FindClose(SearchRec);
-      end;
-    end;
-    RemoveDir(ADir);
-  end;
-
 begin
   ArtifactPath := FRepo.GetArtifactPath(AName, AVersion, FTargetId);
-  RemoveDirRecursive(ArtifactPath);
+  RemoveTreeIfExists(ArtifactPath);
 end;
 
 procedure TTestDependencyResolver.SetUp;
 begin
-  FRepo := TLocalRepository.Create;
-  FTargetId := TUtils.GetTargetQuadruplet;
+  FRepo := TLocalRepository.Create();
+  FTargetId := TUtils.GetTargetQuadruplet();
 end;
 
 procedure TTestDependencyResolver.TearDown;
 begin
-  FRepo.Free;
+  FRepo.Free();
   // Cleanup is done per-test in each test method
 end;
 
@@ -190,20 +157,20 @@ begin
   InstallMockArtifact('test-plain-lib', '1.0.0', []);
   Src := FRepo.GetSourcesPath('test-src-lib', '1.0.0', FTargetId);
   ForceDirectories(Src + DirectorySeparator + 'gui');
-  L := TStringList.Create;
+  L := TStringList.Create();
   try
     L.Text := 'unit a;';
     L.SaveToFile(Src + DirectorySeparator + 'a.pas');
     L.SaveToFile(Src + DirectorySeparator + 'gui' + DirectorySeparator + 'b.pas');
   finally
-    L.Free;
+    L.Free();
   end;
   try
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
     try
       Config.Dependencies.Add(TDependencyInfo.Create('test-src-lib', '1.0.0'));
       Config.Dependencies.Add(TDependencyInfo.Create('test-plain-lib', '1.0.0'));
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
         AssertEquals('both units paths', 2, Config.BuildConfig.ResolvedModulePaths.Count);
@@ -213,10 +180,10 @@ begin
         AssertTrue('subdirectory', Config.BuildConfig.ResolvedModuleSourcePaths.IndexOf(
           Src + DirectorySeparator + 'gui') >= 0);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-src-lib', '1.0.0');
@@ -231,23 +198,23 @@ var
 begin
   InstallMockArtifact('test-dep-lib', '1.0.0', []);
   try
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
     try
       Config.Dependencies.Add(TDependencyInfo.Create('test-dep-lib', '1.0.0'));
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
 
         AssertEquals('Should have 1 resolved path', 1,
           Config.BuildConfig.ResolvedModulePaths.Count);
         AssertTrue('Path should point to units dir',
-          Pos('test-dep-lib', Config.BuildConfig.ResolvedModulePaths[0]) > 0);
+          Pos('test-dep-lib', Config.BuildConfig.ResolvedModulePaths[0]) >= 0);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-dep-lib', '1.0.0');
@@ -262,22 +229,22 @@ begin
   InstallMockArtifact('test-dep-a', '1.0.0', []);
   InstallMockArtifact('test-dep-b', '2.0.0', []);
   try
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
     try
       Config.Dependencies.Add(TDependencyInfo.Create('test-dep-a', '1.0.0'));
       Config.Dependencies.Add(TDependencyInfo.Create('test-dep-b', '2.0.0'));
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
 
         AssertEquals('Should have 2 resolved paths', 2,
           Config.BuildConfig.ResolvedModulePaths.Count);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-dep-a', '1.0.0');
@@ -294,22 +261,22 @@ begin
   InstallMockArtifact('test-dep-base', '1.0.0', []);
   InstallMockArtifact('test-dep-mid', '1.0.0', ['test-dep-base', '1.0.0']);
   try
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
     try
       // Only declare dep-mid; dep-base should be resolved transitively
       Config.Dependencies.Add(TDependencyInfo.Create('test-dep-mid', '1.0.0'));
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         Resolver.ResolveDependencies(Config);
 
         AssertEquals('Should have 2 resolved paths (direct + transitive)', 2,
           Config.BuildConfig.ResolvedModulePaths.Count);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-dep-base', '1.0.0');
@@ -324,11 +291,11 @@ var
   ExceptionRaised: Boolean;
 begin
   ExceptionRaised := False;
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Dependencies.Add(TDependencyInfo.Create('nonexistent-lib', '1.0.0'));
 
-    Resolver := TDependencyResolver.Create;
+    Resolver := TDependencyResolver.Create();
     try
       try
         Resolver.ResolveDependencies(Config);
@@ -337,18 +304,18 @@ begin
         begin
           ExceptionRaised := True;
           AssertTrue('Error should mention dependency name',
-            Pos('nonexistent-lib', E.Message) > 0);
+            Pos('nonexistent-lib', E.Message) >= 0);
           AssertTrue('Error should mention install',
-            Pos('install', LowerCase(E.Message)) > 0);
+            Pos('install', LowerCase(E.Message)) >= 0);
         end;
       end;
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
 
     AssertTrue('Missing dependency should raise exception', ExceptionRaised);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -359,7 +326,6 @@ var
   Metadata: TArtifactMetadata;
   WrongTargetId: string;
   UnitsDir, DummyFile: string;
-  F: TextFile;
   ExceptionRaised: Boolean;
 begin
   WrongTargetId := 'fpc-arm-darwin-3.2.2';
@@ -367,12 +333,9 @@ begin
 
   UnitsDir := FRepo.GetUnitsPath('test-dep-wrong-target', '1.0.0', WrongTargetId);
   DummyFile := IncludeTrailingPathDelimiter(UnitsDir) + 'dummy.ppu';
-  AssignFile(F, DummyFile);
-  Rewrite(F);
-  WriteLn(F, '// dummy');
-  CloseFile(F);
+  WriteFile(DummyFile, '// dummy' + LineEnding);
 
-  Metadata := TArtifactMetadata.Create;
+  Metadata := TArtifactMetadata.Create();
   try
     Metadata.Name := 'test-dep-wrong-target';
     Metadata.Version := '1.0.0';
@@ -384,15 +347,15 @@ begin
     Metadata.Timestamp := '2026-01-01T00:00:00';
     FRepo.WriteMetadata('test-dep-wrong-target', '1.0.0', WrongTargetId, Metadata);
   finally
-    Metadata.Free;
+    Metadata.Free();
   end;
 
   ExceptionRaised := False;
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Dependencies.Add(TDependencyInfo.Create('test-dep-wrong-target', '1.0.0'));
 
-    Resolver := TDependencyResolver.Create;
+    Resolver := TDependencyResolver.Create();
     try
       try
         Resolver.ResolveDependencies(Config);
@@ -401,27 +364,27 @@ begin
         begin
           ExceptionRaised := True;
           AssertTrue('Error should mention target',
-            Pos('target', LowerCase(E.Message)) > 0);
+            Pos('target', LowerCase(E.Message)) >= 0);
           AssertTrue('Error should list available targets',
-            Pos('fpc-arm-darwin-3.2.2', E.Message) > 0);
+            Pos('fpc-arm-darwin-3.2.2', E.Message) >= 0);
         end;
       end;
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
 
     AssertTrue('Target mismatch should raise exception', ExceptionRaised);
   finally
-    Config.Free;
+    Config.Free();
     DeleteFile(IncludeTrailingPathDelimiter(
       FRepo.GetUnitsPath('test-dep-wrong-target', '1.0.0', WrongTargetId)) + 'dummy.ppu');
     DeleteFile(FRepo.GetMetadataPath('test-dep-wrong-target', '1.0.0', WrongTargetId));
     RemoveDir(FRepo.GetUnitsPath('test-dep-wrong-target', '1.0.0', WrongTargetId));
     RemoveDir(FRepo.GetArtifactPath('test-dep-wrong-target', '1.0.0', WrongTargetId));
     // Remove version and name directories if empty
-    RemoveDir(TLocalRepository.GetDefaultRoot + DirectorySeparator +
+    RemoveDir(TLocalRepository.GetDefaultRoot() + DirectorySeparator +
               'test-dep-wrong-target' + DirectorySeparator + '1.0.0');
-    RemoveDir(TLocalRepository.GetDefaultRoot + DirectorySeparator +
+    RemoveDir(TLocalRepository.GetDefaultRoot() + DirectorySeparator +
               'test-dep-wrong-target');
   end;
 end;
@@ -431,19 +394,19 @@ var
   Config: TProjectConfig;
   Resolver: TDependencyResolver;
 begin
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     // No dependencies declared
-    Resolver := TDependencyResolver.Create;
+    Resolver := TDependencyResolver.Create();
     try
       Resolver.ResolveDependencies(Config);
       AssertEquals('No paths should be resolved', 0,
         Config.BuildConfig.ResolvedModulePaths.Count);
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -456,11 +419,11 @@ begin
   InstallMockArtifact('test-cycle-a', '1.0.0', ['test-cycle-b', '1.0.0']);
   InstallMockArtifact('test-cycle-b', '1.0.0', ['test-cycle-a', '1.0.0']);
   try
-    Config := TProjectConfig.Create;
+    Config := TProjectConfig.Create();
     try
       Config.Dependencies.Add(TDependencyInfo.Create('test-cycle-a', '1.0.0'));
 
-      Resolver := TDependencyResolver.Create;
+      Resolver := TDependencyResolver.Create();
       try
         // Should NOT infinite loop - cycle detection via visited set
         Resolver.ResolveDependencies(Config);
@@ -468,10 +431,10 @@ begin
         AssertEquals('Should resolve both (no infinite loop)', 2,
           Config.BuildConfig.ResolvedModulePaths.Count);
       finally
-        Resolver.Free;
+        Resolver.Free();
       end;
     finally
-      Config.Free;
+      Config.Free();
     end;
   finally
     CleanupMockArtifact('test-cycle-a', '1.0.0');
@@ -483,18 +446,14 @@ end;
 
 procedure TTestResolverConfiguration.WriteSettingsFile(const AContent: string);
 var
-  F: TextFile;
 begin
-  AssignFile(F, FSettingsPath);
-  Rewrite(F);
-  Write(F, AContent);
-  CloseFile(F);
+  WriteFile(FSettingsPath, AContent);
 end;
 
 procedure TTestResolverConfiguration.SetUp;
 begin
-  FSettingsPath := IncludeTrailingPathDelimiter(GetTempDir) +
-    'pasbuild_test_settings_' + IntToStr(GetProcessID) + '.xml';
+  FSettingsPath := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild_test_settings_' + IntToStr(GetProcessID()) + '.xml';
   TDependencyResolver.ConfigureGlobal(False, False);
 end;
 
@@ -518,7 +477,7 @@ begin
     AssertEquals('Default connect timeout', 30, Resolver.Settings.ConnectTimeout);
     AssertEquals('Default read timeout', 60, Resolver.Settings.ReadTimeout);
   finally
-    Resolver.Free;
+    Resolver.Free();
   end;
 end;
 
@@ -532,7 +491,7 @@ begin
     AssertTrue('Global offline flag should reach resolver', Resolver.OfflineMode);
     AssertFalse('ForceFetch should stay off', Resolver.ForceFetch);
   finally
-    Resolver.Free;
+    Resolver.Free();
   end;
 end;
 
@@ -546,7 +505,7 @@ begin
     AssertTrue('Global force-fetch flag should reach resolver', Resolver.ForceFetch);
     AssertFalse('OfflineMode should stay off', Resolver.OfflineMode);
   finally
-    Resolver.Free;
+    Resolver.Free();
   end;
 end;
 
@@ -566,7 +525,7 @@ begin
     AssertTrue('settings.xml offlineMode should reach resolver',
       Resolver.OfflineMode);
   finally
-    Resolver.Free;
+    Resolver.Free();
   end;
 end;
 
@@ -591,7 +550,7 @@ begin
       Resolver.Settings.Repositories.Count);
     AssertEquals('mirror', Resolver.Settings.Repositories[0].Id);
   finally
-    Resolver.Free;
+    Resolver.Free();
   end;
 end;
 
@@ -600,9 +559,8 @@ var
   Resolver: TDependencyResolver;
   Repos: TRepositoryList;
 begin
-  Repos := TRepositoryList.Create;
+  Repos := TRepositoryList.Create();
   try
-    Repos.FreeObjects := True;
     Repos.Add(TRepositoryInfo.Create('project-repo', 'https://example.org/reg/'));
 
     Resolver := TDependencyResolver.CreateConfigured(Repos, FSettingsPath);
@@ -610,10 +568,10 @@ begin
       AssertSame('Project repositories should be wired through',
         Repos, Resolver.ProjectRepositories);
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
   finally
-    Repos.Free;
+    Repos.Free();
   end;
 end;
 
@@ -628,7 +586,7 @@ begin
   ExceptionRaised := False;
   TDependencyResolver.ConfigureGlobal(True, False);
 
-  Config := TProjectConfig.Create;
+  Config := TProjectConfig.Create();
   try
     Config.Dependencies.Add(
       TDependencyInfo.Create('nonexistent-offline-lib', '1.0.0'));
@@ -642,19 +600,19 @@ begin
         begin
           ExceptionRaised := True;
           AssertTrue('Offline error should mention local repository',
-            Pos('local repository', E.Message) > 0);
+            Pos('local repository', E.Message) >= 0);
           AssertTrue('Offline error should not claim a registry was consulted',
-            Pos('registry', LowerCase(E.Message)) = 0);
+            Pos('registry', LowerCase(E.Message)) < 0);
         end;
       end;
     finally
-      Resolver.Free;
+      Resolver.Free();
     end;
 
     AssertTrue('Missing dependency in offline mode should raise',
       ExceptionRaised);
   finally
-    Config.Free;
+    Config.Free();
   end;
 end;
 
@@ -664,14 +622,14 @@ procedure TTestManifestIdentity.TestMatchingIdentityPasses;
 var
   Manifest: TReleaseManifest;
 begin
-  Manifest := TReleaseManifest.Create;
+  Manifest := TReleaseManifest.Create();
   try
     Manifest.Name := 'good-lib';
     Manifest.Version := '1.2.3';
     // Must not raise
     TDependencyResolver.VerifyManifestIdentity(Manifest, 'good-lib', '1.2.3');
   finally
-    Manifest.Free;
+    Manifest.Free();
   end;
 end;
 
@@ -681,7 +639,7 @@ var
   Raised: Boolean;
 begin
   Raised := False;
-  Manifest := TReleaseManifest.Create;
+  Manifest := TReleaseManifest.Create();
   try
     Manifest.Name := 'impostor-lib';
     Manifest.Version := '1.2.3';
@@ -692,13 +650,13 @@ begin
       begin
         Raised := True;
         AssertTrue('Error should name both packages',
-          (Pos('good-lib', E.Message) > 0) and
-          (Pos('impostor-lib', E.Message) > 0));
+          (Pos('good-lib', E.Message) >= 0) and
+          (Pos('impostor-lib', E.Message) >= 0));
       end;
     end;
     AssertTrue('Name mismatch should raise', Raised);
   finally
-    Manifest.Free;
+    Manifest.Free();
   end;
 end;
 
@@ -708,7 +666,7 @@ var
   Raised: Boolean;
 begin
   Raised := False;
-  Manifest := TReleaseManifest.Create;
+  Manifest := TReleaseManifest.Create();
   try
     Manifest.Name := 'good-lib';
     Manifest.Version := '9.9.9';
@@ -720,7 +678,7 @@ begin
     end;
     AssertTrue('Version mismatch should raise', Raised);
   finally
-    Manifest.Free;
+    Manifest.Free();
   end;
 end;
 
