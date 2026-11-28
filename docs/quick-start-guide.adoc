@@ -78,7 +78,8 @@ blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
   --unit-cache target/units --output target/pasbuild
 
 # PasBuild rebuilds itself, with its version and build date filled in
-./target/pasbuild compile --compiler blaise
+# (its project.xml declares Blaise, so blaise is found on the PATH)
+./target/pasbuild compile
 ./target/pasbuild --version
 ----
 
@@ -991,6 +992,41 @@ The declaration is used in three places:
   aggregator's, and the flattened `project.xml` in its published archive
   carries them.  A module that declares its own keeps them; the lists are
   not merged.
+
+**Which compiler a build uses.**  The declaration also chooses the
+compiler, so `--compiler` is rarely needed:
+
+. `--compiler <path>` always wins (and is still checked against the
+  declaration).
+. A project that declares its compilers is built by one of them:
+  `PASBUILD_COMPILER` when it points to one of the declared kinds,
+  otherwise the first declared compiler, at the path your
+  `~/.pasbuild/settings.xml` gives for it, otherwise by its name (`fpc`,
+  `blaise`) on the PATH.
+. A project without a declaration uses `PASBUILD_COMPILER`, otherwise
+  `fpc`.
+
+So one shell builds an FPC project with FPC and a Blaise project with
+Blaise without changing anything.  Compiler locations belong to the
+machine, not the project, so they go in `settings.xml`:
+
+[source,xml]
+----
+<settings>
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <path>/opt/blaise/bin/blaise</path>
+    </compiler>
+  </compilers>
+</settings>
+----
+
+`pasbuild init` asks which compiler a new project targets (offering the
+one PasBuild found) and its oldest supported version, writes
+`<compilers>`, and generates sources and a test runner for that compiler:
+FPC sources start with `{$mode objfpc}{$H+}` and test with FPCUnit; Blaise
+sources test with `blaise.testing`.
 
 === Platform-Specific Code with Conditional Paths
 

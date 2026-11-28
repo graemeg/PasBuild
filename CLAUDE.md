@@ -22,8 +22,9 @@ needs Blaise.
 
 **Compiler:** PasBuild itself is built with Blaise.  The shell environment
 sets `PASBUILD_COMPILER` to the Blaise compiler, so the commands below work
-as they are; elsewhere pass `--compiler blaise`.  PasBuild's own default for
-user projects remains `fpc`.
+as they are.  project.xml declares Blaise (`<compilers>`), which also makes
+PasBuild choose it without `--compiler`.  PasBuild's default for projects
+that declare nothing remains `fpc`.
 
 ```bash
 # Build PasBuild itself
@@ -55,7 +56,7 @@ mkdir -p target
 cp src/main/resources/version.inc src/main/resources/build-date.inc target/
 blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
   --unit-cache target/units --output target/pasbuild
-./target/pasbuild compile --compiler blaise   # rebuild with the real version
+./target/pasbuild compile   # rebuild with the real version (project.xml declares Blaise)
 ```
 
 See `BOOTSTRAP.txt` (also the Windows cross-build).

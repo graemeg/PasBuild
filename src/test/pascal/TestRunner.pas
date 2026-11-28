@@ -46,6 +46,7 @@ uses
   PasBuild.Test.Compiler.Blaise,
   PasBuild.Test.Compiler.FPC,
   PasBuild.Test.Compilers,
+  PasBuild.Test.Init,
   PasBuild.Test.Command.Install;
 
 

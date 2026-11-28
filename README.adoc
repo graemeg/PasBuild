@@ -163,7 +163,7 @@ mkdir -p target
 cp src/main/resources/version.inc src/main/resources/build-date.inc target/
 blaise --source src/main/pascal/PasBuild.pas --unit-path src/main/pascal \
   --unit-cache target/units --output target/pasbuild
-./target/pasbuild compile --compiler blaise   # PasBuild rebuilds itself
+./target/pasbuild compile   # PasBuild rebuilds itself (project.xml declares Blaise)
 
 # Create a new project
 mkdir myapp && cd myapp

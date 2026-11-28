@@ -22,12 +22,16 @@ type
   { Init command - creates new project from template }
   TInitCommand = class(TBuildCommand)
   private
+    FCompiler: string;
+    FMinimumCompilerVersion: string;
     function PromptUser(const APrompt, ADefault: string): string;
+    procedure PromptCompiler();
+    function IsBlaise(): Boolean;
+    function ModeSwitch(): string;
+    function CompilersXml(): string;
+    function TestSectionXml(): string;
     function GetDefaultProjectName: string;
     function GetDefaultAuthor: string;
-    function GenerateProjectXML(const AName, AVersion, AAuthor, ALicense, AProjectType: string): string;
-    function GenerateMainPas(const AProjectName: string): string;
-    function GenerateTestRunnerPas(const AProjectName: string): string;
     function GenerateLicenseFile(const ALicense: string): string;
     function CreateDirectoryStructure: Boolean;
     function WriteProjectFiles(const AName, AVersion, AAuthor, ALicense, AProjectType: string): Int;
@@ -35,9 +39,6 @@ type
     function PromptYesNo(const APrompt: string; const ADefault: Boolean): Boolean;
     function PromptModuleType(const APrompt: string): string;
     function ValidateModuleName(const AName: string): Boolean;
-    function GeneratePomProjectXML(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): string;
-    function GenerateModuleProjectXML(const AName, AVersion, AAuthor, ALicense, AModuleType: string): string;
-    function GenerateSampleLibraryUnit(const AModuleName: string): string;
     function CreateModuleDirectoryStructure(const AModulePath: string): Boolean;
     function WriteAggregatorProject(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): Int;
     function CreateChildModule(const AModuleName, AVersion, AAuthor, ALicense, AModuleType: string): Int;
@@ -48,6 +49,20 @@ type
     function GetName: string; override;
   public
     function Execute: Int; override;
+    { What init writes, for the compiler the project targets (Compiler:
+      'fpc' or 'blaise', asked for by Execute). }
+    function GenerateProjectXML(const AName, AVersion, AAuthor, ALicense, AProjectType: string): string;
+    function GenerateMainPas(const AProjectName: string): string;
+    function GenerateTestRunnerPas(const AProjectName: string): string;
+    function GeneratePomProjectXML(const AName, AVersion, AAuthor, ALicense: string; AModules: TStringList): string;
+    function GenerateModuleProjectXML(const AName, AVersion, AAuthor, ALicense, AModuleType: string): string;
+    function GenerateSampleLibraryUnit(const AModuleName: string): string;
+    { The default minimum version offered for a compiler that reports
+      ADetected: its release version, without a pre-release suffix
+      ('0.16.0-SNAPSHOT' gives '0.16.0'). }
+    static function DefaultMinimumVersion(const ADetected: string): string;
+    property Compiler: string read FCompiler write FCompiler;
+    property MinimumCompilerVersion: string read FMinimumCompilerVersion write FMinimumCompilerVersion;
   end;
 
 implementation
@@ -56,6 +71,92 @@ uses
   StrUtils;
 
 { TInitCommand }
+
+static function TInitCommand.DefaultMinimumVersion(const ADetected: string): string;
+var
+  Dash: Int;
+begin
+  Result := Trim(ADetected);
+  Dash := Pos('-', Result);
+  if Dash >= 0 then
+    Result := Copy(Result, 0, Dash);
+end;
+
+function TInitCommand.IsBlaise(): Boolean;
+begin
+  Result := FCompiler = 'blaise';
+end;
+
+{ The mode switch FPC sources start with; Blaise has none. }
+function TInitCommand.ModeSwitch(): string;
+begin
+  if IsBlaise() then
+    Result := ''
+  else
+    Result := '{$mode objfpc}{$H+}' + LineEnding + LineEnding;
+end;
+
+{ The <compilers> block for the targeted compiler ('' when none is set). }
+function TInitCommand.CompilersXml(): string;
+begin
+  Result := '';
+  if FCompiler = '' then
+    Exit;
+  Result := '  <compilers>' + LineEnding +
+            '    <compiler>' + LineEnding +
+            '      <name>' + TUtils.XmlEscapeText(FCompiler) + '</name>' + LineEnding;
+  if FMinimumCompilerVersion <> '' then
+    Result := Result +
+            '      <minimumVersion>' + TUtils.XmlEscapeText(FMinimumCompilerVersion) +
+              '</minimumVersion>' + LineEnding;
+  Result := Result +
+            '    </compiler>' + LineEnding +
+            '  </compilers>' + LineEnding;
+end;
+
+{ The <test> section: blaise.testing takes no FPCUnit options. }
+function TInitCommand.TestSectionXml(): string;
+begin
+  Result := '  <test>' + LineEnding;
+  if IsBlaise() then
+    Result := Result +
+            '    <framework>blaise</framework>' + LineEnding +
+            '    <testSource>TestRunner.pas</testSource>' + LineEnding
+  else
+    Result := Result +
+            '    <testSource>TestRunner.pas</testSource>' + LineEnding +
+            '    <frameworkOptions>' + LineEnding +
+            '      <option>--all --format=plain</option>' + LineEnding +
+            '    </frameworkOptions>' + LineEnding;
+  Result := Result + '  </test>' + LineEnding;
+end;
+
+{ Asks which compiler the project targets and its oldest supported
+  version, offering the compiler this run resolved and its version. }
+procedure TInitCommand.PromptCompiler();
+var
+  Detected, Answer: string;
+begin
+  Detected := TUtils.DetectCompilerName();
+  if (Detected <> 'fpc') and (Detected <> 'blaise') then
+    Detected := 'fpc';
+  repeat
+    Answer := LowerCase(Trim(PromptUser('Compiler (fpc/blaise)', Detected)));
+    if (Answer <> 'fpc') and (Answer <> 'blaise') then
+      TUtils.LogError('Please answer fpc or blaise');
+  until (Answer = 'fpc') or (Answer = 'blaise');
+  FCompiler := Answer;
+  if FCompiler = Detected then
+    FMinimumCompilerVersion := DefaultMinimumVersion(TUtils.DetectCompilerVersion())
+  else
+    FMinimumCompilerVersion := '';
+  if (FMinimumCompilerVersion = '') and (FCompiler = 'fpc') then
+    FMinimumCompilerVersion := '3.2.2';
+  if (FMinimumCompilerVersion = '') and (FCompiler = 'blaise') then
+    FMinimumCompilerVersion := '0.16.0';
+  FMinimumCompilerVersion := Trim(PromptUser('Minimum ' + FCompiler +
+    ' version (empty for any)', FMinimumCompilerVersion));
+end;
 
 function TInitCommand.GetName: string;
 begin
@@ -130,21 +231,17 @@ begin
   Result := Result +
             '  </build>' + LineEnding +
             '' + LineEnding +
-            '  <test>' + LineEnding +
-            '    <testSource>TestRunner.pas</testSource>' + LineEnding +
-            '    <frameworkOptions>' + LineEnding +
-            '      <option>--all --format=plain</option>' + LineEnding +
-            '    </frameworkOptions>' + LineEnding +
-            '  </test>' + LineEnding +
-            '</project>' + LineEnding;
+            TestSectionXml();
+  if CompilersXml() <> '' then
+    Result := Result + '' + LineEnding + CompilersXml();
+  Result := Result + '</project>' + LineEnding;
 end;
 
 function TInitCommand.GenerateMainPas(const AProjectName: string): string;
 begin
   Result := 'program Main;' + LineEnding +
             '' + LineEnding +
-            '{$mode objfpc}{$H+}' + LineEnding +
-            '' + LineEnding +
+            ModeSwitch() +
             'uses' + LineEnding +
             '  SysUtils;' + LineEnding +
             '' + LineEnding +
@@ -156,38 +253,60 @@ end;
 
 function TInitCommand.GenerateTestRunnerPas(const AProjectName: string): string;
 begin
-  Result := 'program TestRunner;' + LineEnding +
-            '' + LineEnding +
-            '{$mode objfpc}{$H+}' + LineEnding +
-            '' + LineEnding +
-            'uses' + LineEnding +
-            '  Classes, SysUtils, blaise.testing, blaise.testing.runner.text;' + LineEnding +
-            '' + LineEnding +
-            'type' + LineEnding +
-            '  { Sample test case - replace with your actual tests }' + LineEnding +
-            '  TSampleTest = class(TTestCase)' + LineEnding +
-            '  published' + LineEnding +
-            '    procedure TestExample;' + LineEnding +
-            '  end;' + LineEnding +
-            '' + LineEnding +
-            'procedure TSampleTest.TestExample;' + LineEnding +
-            'begin' + LineEnding +
-            '  AssertEquals(''Sample test'', 2, 1 + 1);' + LineEnding +
-            'end;' + LineEnding +
-            '' + LineEnding +
-            'var' + LineEnding +
-            '  Application: TTestRunner;' + LineEnding +
-            '' + LineEnding +
-            'begin' + LineEnding +
-            '  Application := TTestRunner.Create(nil);' + LineEnding +
-            '  try' + LineEnding +
-            '    RegisterTest(TSampleTest);' + LineEnding +
-            '    Application.Initialize;' + LineEnding +
-            '    Application.Run;' + LineEnding +
-            '  finally' + LineEnding +
-            '    Application.Free;' + LineEnding +
-            '  end;' + LineEnding +
-            'end.' + LineEnding;
+  if IsBlaise() then
+    Result := 'program TestRunner;' + LineEnding +
+              '' + LineEnding +
+              'uses' + LineEnding +
+              '  SysUtils, blaise.testing, blaise.testing.runner.text;' + LineEnding +
+              '' + LineEnding +
+              'type' + LineEnding +
+              '  { Sample test case - replace with your actual tests }' + LineEnding +
+              '  TSampleTest = class(TTestCase)' + LineEnding +
+              '  published' + LineEnding +
+              '    procedure TestExample;' + LineEnding +
+              '  end;' + LineEnding +
+              '' + LineEnding +
+              'procedure TSampleTest.TestExample;' + LineEnding +
+              'begin' + LineEnding +
+              '  AssertEquals(''Sample test'', 2, 1 + 1);' + LineEnding +
+              'end;' + LineEnding +
+              '' + LineEnding +
+              'begin' + LineEnding +
+              '  RegisterTest(TSampleTest);' + LineEnding +
+              '  Halt(RunAll());' + LineEnding +
+              'end.' + LineEnding
+  else
+    Result := 'program TestRunner;' + LineEnding +
+              '' + LineEnding +
+              ModeSwitch() +
+              'uses' + LineEnding +
+              '  Classes, SysUtils, fpcunit, testregistry, consoletestrunner;' + LineEnding +
+              '' + LineEnding +
+              'type' + LineEnding +
+              '  { Sample test case - replace with your actual tests }' + LineEnding +
+              '  TSampleTest = class(TTestCase)' + LineEnding +
+              '  published' + LineEnding +
+              '    procedure TestExample;' + LineEnding +
+              '  end;' + LineEnding +
+              '' + LineEnding +
+              'procedure TSampleTest.TestExample;' + LineEnding +
+              'begin' + LineEnding +
+              '  AssertEquals(''Sample test'', 2, 1 + 1);' + LineEnding +
+              'end;' + LineEnding +
+              '' + LineEnding +
+              'var' + LineEnding +
+              '  Application: TTestRunner;' + LineEnding +
+              '' + LineEnding +
+              'begin' + LineEnding +
+              '  RegisterTest(TSampleTest);' + LineEnding +
+              '  Application := TTestRunner.Create(nil);' + LineEnding +
+              '  try' + LineEnding +
+              '    Application.Initialize;' + LineEnding +
+              '    Application.Run;' + LineEnding +
+              '  finally' + LineEnding +
+              '    Application.Free;' + LineEnding +
+              '  end;' + LineEnding +
+              'end.' + LineEnding;
 end;
 
 function TInitCommand.GenerateLicenseFile(const ALicense: string): string;
@@ -366,8 +485,10 @@ begin
   end;
 
   Result := Result +
-            '  </modules>' + LineEnding +
-            '</project>' + LineEnding;
+            '  </modules>' + LineEnding;
+  if CompilersXml() <> '' then
+    Result := Result + '' + LineEnding + CompilersXml();
+  Result := Result + '</project>' + LineEnding;
 end;
 
 { GenerateModuleProjectXML - Generates child module project.xml }
@@ -404,12 +525,8 @@ begin
   Result := Result +
             '  </build>' + LineEnding +
             '' + LineEnding +
-            '  <test>' + LineEnding +
-            '    <testSource>TestRunner.pas</testSource>' + LineEnding +
-            '    <frameworkOptions>' + LineEnding +
-            '      <option>--all --format=plain</option>' + LineEnding +
-            '    </frameworkOptions>' + LineEnding +
-            '  </test>' + LineEnding +
+            '  <!-- compilers inherited from aggregator -->' + LineEnding +
+            TestSectionXml() +
             '</project>' + LineEnding;
 end;
 
@@ -424,8 +541,7 @@ begin
 
   Result := 'unit ' + SampleUnitName + ';' + LineEnding +
             '' + LineEnding +
-            '{$mode objfpc}{$H+}' + LineEnding +
-            '' + LineEnding +
+            ModeSwitch() +
             'interface' + LineEnding +
             '' + LineEnding +
             '{ Add your public declarations here }' + LineEnding +
@@ -619,6 +735,7 @@ begin
 
   // Interactive prompts
   ProjectType := PromptUser('Project type (application/library)', 'application');
+  PromptCompiler();
   ProjectName := PromptUser('Project name', GetDefaultProjectName());
   Version := PromptUser('Version', '1.0.0');
   Author := PromptUser('Author', GetDefaultAuthor());
@@ -679,6 +796,7 @@ begin
 
   // Prompt for aggregator metadata
   AggregatorName := PromptUser('Aggregator project name', GetDefaultProjectName());
+  PromptCompiler();
   Version := PromptUser('Version', '1.0.0');
   Author := PromptUser('Author', GetDefaultAuthor());
   License := PromptUser('License (MIT/BSD-3-Clause/GPL-3.0/Apache-2.0/Proprietary)', 'MIT');
@@ -806,6 +924,25 @@ begin
       on E: Exception do
       begin
         TUtils.LogError('Failed to write Main.pas: ' + E.Message);
+        Result := 1;
+        Exit;
+      end;
+    end;
+  end;
+
+  // A library gets a sample unit, as a library module does: without a
+  // unit there is nothing for its bootstrap program to compile
+  if IsLibrary then
+  begin
+    MainPasPath := 'src' + DirectorySeparator + 'main' + DirectorySeparator +
+                   'pascal' + DirectorySeparator + ReplaceAll(AName, '-', '.') + '.Utils.pas';
+    try
+      WriteFile(MainPasPath, GenerateSampleLibraryUnit(AName));
+      TUtils.LogInfo('Created: ' + MainPasPath);
+    except
+      on E: Exception do
+      begin
+        TUtils.LogError('Failed to write library unit: ' + E.Message);
         Result := 1;
         Exit;
       end;

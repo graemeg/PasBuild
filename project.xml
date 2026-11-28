@@ -25,6 +25,14 @@
     </sourcePackage>
   </build>
 
+  <!-- PasBuild is written in Blaise -->
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <minimumVersion>0.16.0</minimumVersion>
+    </compiler>
+  </compilers>
+
   <!-- Test Configuration -->
   <test>
     <framework>blaise</framework>

@@ -47,22 +47,21 @@ Run these from the PasBuild source root.
      ./target/pasbuild --version
 
 
-4. Let PasBuild build itself.  PasBuild uses FPC unless told otherwise, so
-   name the compiler:
+4. Let PasBuild build itself.  Its project.xml declares Blaise
+   (<compilers>), so PasBuild uses blaise from the PATH:
 
-     ./target/pasbuild compile --compiler blaise
-
-   or set it for the session:
-
-     export PASBUILD_COMPILER=blaise
      ./target/pasbuild compile
+
+   When blaise is not on the PATH, give its location in
+   ~/.pasbuild/settings.xml (see docs/quick-start-guide.adoc, "Supported
+   Compilers"), set PASBUILD_COMPILER, or pass --compiler <path>.
 
    The rebuilt target/pasbuild reports its real version and build date.
 
 
 5. Run the test suite (optional):
 
-     ./target/pasbuild test --compiler blaise
+     ./target/pasbuild test
 
 
 Windows
@@ -83,7 +82,8 @@ Troubleshooting
 ---------------
 
 - "blaise: command not found": put the Blaise compiler on your PATH, or
-  give its full path in step 2 and to --compiler in step 4.
+  give its full path in step 2, and its path to PasBuild for step 4 as
+  described there.
 - An error naming a missing stdlib unit (IO.Files, Net.Http.Client, ...):
   blaise.cfg does not point at the Blaise standard library sources, or the
   Blaise build is older than 0.16.0.
