@@ -18,6 +18,10 @@ interface
   afterwards. }
 function RemoveTreeIfExists(const ADir: string): Boolean;
 
+{ APath as PasBuild writes it on this platform: '/' becomes the directory
+  separator (so it is APath itself except on Windows). }
+function NativePath(const APath: string): string;
+
 { Write a zip archive holding one stored entry AName with the bytes AData,
   whatever AName is: the zip writer refuses unsafe names ('../x'), which
   the extraction-safety tests need in an archive. }
@@ -26,7 +30,7 @@ procedure WriteSingleEntryZip(const APath, AName, AData: string);
 implementation
 
 uses
-  SysUtils, IO.Files, Compression.Checksums;
+  SysUtils, StrUtils, IO.Files, Compression.Checksums;
 
 function U16(V: Int): string;
 begin
@@ -36,6 +40,11 @@ end;
 function U32(V: Int64): string;
 begin
   Result := U16(Int(V and $FFFF)) + U16(Int((V shr 16) and $FFFF));
+end;
+
+function NativePath(const APath: string): string;
+begin
+  Result := ReplaceAll(APath, '/', DirectorySeparator);
 end;
 
 procedure WriteSingleEntryZip(const APath, AName, AData: string);

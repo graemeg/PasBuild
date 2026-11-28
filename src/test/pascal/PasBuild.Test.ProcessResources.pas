@@ -189,15 +189,21 @@ end;
 
 procedure TTestProcessResourcesFiltering.TestBuildTimestampContainsDateAndTime;
 var
-  TsStr, DateStr, TimeStr: string;
+  TsStr, DateStr, TimeBefore, TimeAfter, TsTime: string;
 begin
+  // Each filtering run reads the clock afresh: the timestamp's time must
+  // match the build time read just before or just after it (a slow machine
+  // can cross a second between the runs)
+  TimeBefore := RunFiltering('${build.time}');
   TsStr  := RunFiltering('${build.timestamp}');
+  TimeAfter := RunFiltering('${build.time}');
   DateStr := RunFiltering('${build.date}');
-  TimeStr := RunFiltering('${build.time}');
   AssertEquals('Timestamp date part should match ${build.date}',
     DateStr, Copy(TsStr, 0, 10));
-  AssertEquals('Timestamp time part should match ${build.time}',
-    TimeStr, Copy(TsStr, 11, 8));
+  TsTime := Copy(TsStr, 11, 8);
+  AssertTrue('Timestamp time part (' + TsTime + ') should match ${build.time} ('
+    + TimeBefore + ' or ' + TimeAfter + ')',
+    (TsTime = TimeBefore) or (TsTime = TimeAfter));
 end;
 
 procedure TTestProcessResourcesFiltering.TestMultipleBuildTokensInOneFile;

@@ -144,6 +144,11 @@ var
   Result: string;
   SavedDir: string;
 begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
   PluginsDir := IncludeTrailingPathDelimiter(FTempDir) + 'plugins';
   CreateMockPlugin(PluginsDir, 'pasbuild-testgoal');
 
@@ -266,6 +271,11 @@ var
   Info: TPluginPhaseInfo;
   PluginPath: string;
 begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
   PluginPath := IncludeTrailingPathDelimiter(FTempDir) + 'pasbuild-test';
   CreateMockPluginWithPhase(FTempDir, 'pasbuild-test', 'after:compile');
 
@@ -279,6 +289,11 @@ var
   Info: TPluginPhaseInfo;
   PluginPath: string;
 begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
   PluginPath := IncludeTrailingPathDelimiter(FTempDir) + 'pasbuild-test';
   CreateMockPluginWithPhase(FTempDir, 'pasbuild-test', 'after:test');
 
@@ -292,6 +307,11 @@ var
   Info: TPluginPhaseInfo;
   PluginPath: string;
 begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
   PluginPath := IncludeTrailingPathDelimiter(FTempDir) + 'pasbuild-test';
   CreateMockPluginWithPhase(FTempDir, 'pasbuild-test', 'none');
 
@@ -317,6 +337,11 @@ var
   Info: TPluginPhaseInfo;
   PluginPath: string;
 begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
   // Test that bare goal name (without after: prefix) also works
   PluginPath := IncludeTrailingPathDelimiter(FTempDir) + 'pasbuild-test';
   CreateMockPluginWithPhase(FTempDir, 'pasbuild-test', 'compile');

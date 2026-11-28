@@ -78,6 +78,9 @@ type
 
 implementation
 
+uses
+  PasBuild.Test.Files;
+
 { TTestableResolveCommand }
 
 function TTestableResolveCommand.BuildJSON: TJSONObject;
@@ -373,9 +376,9 @@ begin
   try
     Paths := ResolveWithModuleSources(CmdLine);
     try
-      AssertTrue('the units first', Paths.IndexOf('/dep/target/units') >= 0);
-      AssertTrue('then the sources', Paths.IndexOf('/dep/src/main/pascal') > Paths.IndexOf('/dep/target/units'));
-      AssertTrue('in the command line too', Pos('/dep/src/main/pascal', CmdLine) >= 0);
+      AssertTrue('the units first', Paths.IndexOf(NativePath('/dep/target/units')) >= 0);
+      AssertTrue('then the sources', Paths.IndexOf(NativePath('/dep/src/main/pascal')) > Paths.IndexOf(NativePath('/dep/target/units')));
+      AssertTrue('in the command line too', Pos(NativePath('/dep/src/main/pascal'), CmdLine) >= 0);
     finally
       Paths.Free();
     end;
@@ -426,7 +429,7 @@ begin
 
         Found := False;
         for I := 0 to UnitArr.Count - 1 do
-          if UnitArr.Strings[I] = OutOfTreePath then
+          if UnitArr.Strings[I] = NativePath(OutOfTreePath) then
           begin
             Found := True;
             Break;

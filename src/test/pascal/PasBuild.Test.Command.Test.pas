@@ -301,11 +301,11 @@ begin
 
   AssertTrue(
     'Out-of-tree path must appear in -Fu without sourceDirectory prefix',
-    Pos('-Fu../../framework/src/main/pascal/corelib', CmdLine) >= 0
+    Pos(NativePath('-Fu../../framework/src/main/pascal/corelib'), CmdLine) >= 0
   );
   AssertEquals(
     'Out-of-tree path must NOT be prefixed with sourceDirectory',
-    -1, Pos('-Fusrc/main/pascal/../../', CmdLine)
+    -1, Pos(NativePath('-Fusrc/main/pascal/../../'), CmdLine)
   );
 end;
 
@@ -325,7 +325,7 @@ begin
 
   AssertTrue(
     'In-tree path must be resolved relative to sourceDirectory',
-    Pos('-Fusrc/main/pascal/corelib', CmdLine) >= 0
+    Pos(NativePath('-Fusrc/main/pascal/corelib'), CmdLine) >= 0
   );
 end;
 
@@ -366,10 +366,10 @@ begin
   end;
 
   AssertTrue('Dependency source directory must be a unit path: ' + CmdLine,
-    Pos('--unit-path ' + DepSourcePath, CmdLine) >= 0);
+    Pos(NativePath('--unit-path ' + DepSourcePath), CmdLine) >= 0);
   AssertTrue('Cached dependency units must be searched before its sources',
-    Pos('--unit-path ' + DepUnitsPath, CmdLine) <
-    Pos('--unit-path ' + DepSourcePath, CmdLine));
+    Pos(NativePath('--unit-path ' + DepUnitsPath), CmdLine) <
+    Pos(NativePath('--unit-path ' + DepSourcePath), CmdLine));
 end;
 
 procedure TTestModuleSourcePaths.TestBlaiseTestCompileIncludesDepSourcePaths;
@@ -385,7 +385,7 @@ begin
   end;
 
   AssertTrue('Dependency source directory must be a unit path: ' + CmdLine,
-    Pos('--unit-path ' + DepSourcePath, CmdLine) >= 0);
+    Pos(NativePath('--unit-path ' + DepSourcePath), CmdLine) >= 0);
 end;
 
 procedure TTestModuleSourcePaths.TestFPCOmitsDepSourcePaths;
@@ -401,9 +401,9 @@ begin
     Cmd.Free();
   end;
 
-  AssertTrue('FPC still gets the dependency units', Pos('-Fu' + DepUnitsPath, CmdLine) >= 0);
+  AssertTrue('FPC still gets the dependency units', Pos(NativePath('-Fu' + DepUnitsPath), CmdLine) >= 0);
   AssertEquals('FPC must not get the dependency sources',
-    -1, Pos(DepSourcePath, CmdLine));
+    -1, Pos(NativePath(DepSourcePath), CmdLine));
 end;
 
 { TTestCompileCommandTestable }
@@ -447,7 +447,7 @@ begin
 
   AssertTrue(
     'test compile command must include -Fu for ResolvedModulePaths: ' + ModPath,
-    Pos('-Fu' + ModPath, CmdLine) >= 0
+    Pos(NativePath('-Fu' + ModPath), CmdLine) >= 0
   );
 end;
 
@@ -471,11 +471,11 @@ begin
 
   AssertTrue(
     'test compile command must include -Fu for first module path: ' + Path1,
-    Pos('-Fu' + Path1, CmdLine) >= 0
+    Pos(NativePath('-Fu' + Path1), CmdLine) >= 0
   );
   AssertTrue(
     'test compile command must include -Fu for second module path: ' + Path2,
-    Pos('-Fu' + Path2, CmdLine) >= 0
+    Pos(NativePath('-Fu' + Path2), CmdLine) >= 0
   );
 end;
 

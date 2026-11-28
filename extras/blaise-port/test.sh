@@ -20,6 +20,8 @@ if [ "${1:-}" = "--fix" ]; then
     src/test/pascal src/main/pascal
 fi
 mkdir -p target/blaise
+# A runner left from an earlier build would hide a compile error
+rm -f target/blaise/TestRunner
 "$BLAISE" --source src/test/pascal/TestRunner.pas --unit-path src/test/pascal \
   --unit-path src/main/pascal --output target/blaise/TestRunner 2>&1 | grep -v '^note:' || true
 [ -x target/blaise/TestRunner ] || exit 1
