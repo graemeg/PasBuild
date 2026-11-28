@@ -44,6 +44,7 @@ uses
   PasBuild.Test.Forge,
   PasBuild.Test.ProjectFlattener,
   PasBuild.Test.Compiler.Blaise,
+  PasBuild.Test.Compiler.FPC,
   PasBuild.Test.Command.Install;
 
 

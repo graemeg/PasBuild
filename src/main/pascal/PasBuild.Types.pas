@@ -256,6 +256,9 @@ type
 
 implementation
 
+uses
+  StrUtils;
+
 { TConditionalPath }
 
 constructor TConditionalPath.Create(const APath: string; const ACondition: string = '');
@@ -560,6 +563,25 @@ begin
   Result := Order;
 end;
 
+{ APath with '/' for every separator: Windows accepts '/' and '\' alike,
+  elsewhere '\' is an ordinary character and is left alone. }
+function WithForwardSlashes(const APath: string): string;
+begin
+  {$IFDEF WINDOWS}
+  Result := ReplaceAll(APath, '\', '/');
+  {$ELSE}
+  Result := APath;
+  {$ENDIF}
+end;
+
+{ Whether APath lies inside ADir (not ADir itself), whichever separators
+  either is written with. }
+function IsUnderDirectory(const APath, ADir: string): Boolean;
+begin
+  Result := StartsStr(WithForwardSlashes(ExcludeTrailingPathDelimiter(ADir)) + '/',
+    WithForwardSlashes(APath));
+end;
+
 procedure TModuleRegistry.FilterBuildOrder(ABuildOrder: TList<TModuleInfo>; const ASelectedModule: string);
 
   procedure CollectTransitiveDeps(const AModuleName: string; ANeeded: TStringList);
@@ -613,8 +635,7 @@ begin
     for I := 0 to FModules.Count - 1 do
     begin
       Module := FModules[I];
-      if Pos(ExcludeTrailingPathDelimiter(SelectedModuleInfo.Path) + DirectorySeparator,
-             Module.Path) = 0 then
+      if IsUnderDirectory(Module.Path, SelectedModuleInfo.Path) then
         CollectTransitiveDeps(Module.Name, Needed);
     end;
   end

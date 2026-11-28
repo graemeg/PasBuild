@@ -61,20 +61,31 @@ begin
     Result := '';
 end;
 
-function TFPCBackend.GetTargetCPU: string;
+{ What `fpc -i<AInfo>` prints, or ADefault when the compiler cannot be
+  run: the shell's "not found" message is output too, and must not become
+  part of an artifact's name. }
+function QueryTarget(const AExecutable, AInfo, ADefault: string): string;
 var
   Output: string;
 begin
-  TUtils.ExecuteProcessWithCapture(Executable + ' -iTP', Output);
-  Result := Trim(Output);
+  if TUtils.ExecuteProcessWithCapture(AExecutable + ' -i' + AInfo, Output) = 0 then
+    Result := Trim(Output)
+  else
+    Result := '';
+  if Result = '' then
+    Result := ADefault;
+end;
+
+{ FPC compiles for the host unless told otherwise, so the host's names
+  stand in when there is no compiler to ask. }
+function TFPCBackend.GetTargetCPU: string;
+begin
+  Result := QueryTarget(Executable, 'TP', HostTargetCPU());
 end;
 
 function TFPCBackend.GetTargetOS: string;
-var
-  Output: string;
 begin
-  TUtils.ExecuteProcessWithCapture(Executable + ' -iTO', Output);
-  Result := Trim(Output);
+  Result := QueryTarget(Executable, 'TO', HostTargetOS());
 end;
 
 function TFPCBackend.BaseCommand: string;
