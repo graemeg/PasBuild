@@ -328,7 +328,10 @@ begin
             ModuleCommand := TTestCommand.Create(ModuleConfig, FProfileIds);
 
           'install':
+          begin
             ModuleCommand := TInstallCommand.Create(ModuleConfig, FProfileIds);
+            TInstallCommand(ModuleCommand).ModuleRegistry := FRegistry;
+          end;
 
           'package':
           begin

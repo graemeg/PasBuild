@@ -20,11 +20,17 @@ uses
 type
   { Install command - installs compiled artifacts to local repository }
   TInstallCommand = class(TBuildCommand)
+  private
+    FModuleRegistry: TModuleRegistry; // borrowed; nil for single-module
   protected
     function GetName: string; override;
   public
     function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
+    { The reactor's module registry. With it, module dependencies are
+      recorded under their package names and versions, and non-library
+      siblings (build-order-only) are left out of the metadata. }
+    property ModuleRegistry: TModuleRegistry read FModuleRegistry write FModuleRegistry;
   end;
 
 implementation
@@ -33,6 +39,7 @@ uses
   PasBuild.Utils,
   PasBuild.Repository,
   PasBuild.Compiler.Backend,
+  PasBuild.ProjectFlattener,
   PasBuild.Command.Compile;
 
 { TInstallCommand }
@@ -51,6 +58,7 @@ var
   I, PPUCount, OCount, SourceCount: Int;
   PackagingStr: string;
   FromSource: Boolean;
+  ModNames, ModVersions: TStringList;
 begin
   Result := 0;
 
@@ -175,18 +183,46 @@ begin
       Metadata.TargetOS := TUtils.DetectTargetOS();
       Metadata.Timestamp := TUtils.LocalTimestamp();
 
-      SetLength(DepArray, Config.Dependencies.Count + Config.ModuleDependencies.Count);
+      ModNames := TStringList.Create();
+      ModVersions := TStringList.Create();
+      try
+        if FModuleRegistry <> nil then
+        begin
+          try
+            TProjectFlattener.ResolveModuleDependencies(Config, FModuleRegistry,
+              ModNames, ModVersions);
+          except
+            on E: EModuleDependencyError do
+            begin
+              TUtils.LogError(E.Message);
+              Result := 1;
+              Exit;
+            end;
+          end;
+        end
+        else
+          for I := 0 to Config.ModuleDependencies.Count - 1 do
+          begin
+            ModNames.Add(Config.ModuleDependencies[I]);
+            ModVersions.Add(Config.Version);
+          end;
 
-      for I := 0 to Config.Dependencies.Count - 1 do
-      begin
-        DepArray[I].Name := Config.Dependencies[I].Name;
-        DepArray[I].Version := Config.Dependencies[I].Version;
-      end;
+        SetLength(DepArray, Config.Dependencies.Count + ModNames.Count);
 
-      for I := 0 to Config.ModuleDependencies.Count - 1 do
-      begin
-        DepArray[Config.Dependencies.Count + I].Name := Config.ModuleDependencies[I];
-        DepArray[Config.Dependencies.Count + I].Version := Config.Version;
+        for I := 0 to Config.Dependencies.Count - 1 do
+        begin
+          DepArray[I].Name := Config.Dependencies[I].Name;
+          DepArray[I].Version := Config.Dependencies[I].Version;
+        end;
+
+        for I := 0 to ModNames.Count - 1 do
+        begin
+          DepArray[Config.Dependencies.Count + I].Name := ModNames[I];
+          DepArray[Config.Dependencies.Count + I].Version := ModVersions[I];
+        end;
+      finally
+        ModVersions.Free();
+        ModNames.Free();
       end;
 
       Metadata.Dependencies := DepArray;

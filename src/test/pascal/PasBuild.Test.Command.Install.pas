@@ -45,6 +45,7 @@ type
     procedure TestInstallWithoutCachedObjectsSucceeds;
     procedure TestReinstallDropsDeletedSources;
     procedure TestInstallWithoutSourcesFails;
+    procedure TestInstallOmitsNonLibraryModuleDependency;
   end;
 
   { Only libraries are installed: an application's units are program
@@ -184,6 +185,60 @@ procedure TTestInstallSourceArtifact.TestInstallWithoutSourcesFails;
 begin
   RemoveTree(FRoot + '/src');
   AssertEquals('nothing to install', 1, RunInstall());
+end;
+
+{ A module dependency on an application sibling (e.g. a code-generation
+  tool) only orders the reactor build. Applications are never installed,
+  so recording one in the metadata would leave every consumer of this
+  library with a dependency it can never resolve. }
+procedure TTestInstallSourceArtifact.TestInstallOmitsNonLibraryModuleDependency;
+var
+  Registry: TModuleRegistry;
+  Cmd: TInstallCommand;
+  Metadata: TArtifactMetadata;
+
+  procedure AddModule(const AName: string; AType: TProjectType);
+  var
+    Module: TModuleInfo;
+  begin
+    Module := TModuleInfo.Create();
+    Module.Name := AName;
+    Module.Path := FRoot + '/' + AName;
+    Module.Config := TProjectConfig.Create();
+    Module.Config.Name := AName;
+    Module.Config.Version := '3.1.0';
+    Module.Config.BuildConfig.ProjectType := AType;
+    Registry.RegisterModule(Module);
+  end;
+
+begin
+  Registry := TModuleRegistry.Create();
+  try
+    AddModule('some-tool', ptApplication);
+    AddModule('lib-core', ptLibrary);
+    FConfig.ModuleDependencies.Add('some-tool');
+    FConfig.ModuleDependencies.Add('lib-core');
+
+    Cmd := TInstallCommand.Create(FConfig, FProfileIds);
+    try
+      Cmd.ModuleRegistry := Registry;
+      AssertEquals('install succeeds', 0, Cmd.Execute());
+    finally
+      Cmd.Free();
+    end;
+  finally
+    Registry.Free();
+  end;
+
+  Metadata := FRepo.ReadMetadata(ArtifactName, ArtifactVersion, FTargetId);
+  try
+    AssertEquals('only the library sibling is a dependency', 1,
+      Length(Metadata.Dependencies));
+    AssertEquals('library sibling name', 'lib-core', Metadata.Dependencies[0].Name);
+    AssertEquals('library sibling version', '3.1.0', Metadata.Dependencies[0].Version);
+  finally
+    Metadata.Free();
+  end;
 end;
 
 { TTestInstallApplication }
