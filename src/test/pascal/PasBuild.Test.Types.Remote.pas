@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Types.Remote;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types;
 
 type
@@ -64,7 +62,7 @@ begin
       'https://raw.githubusercontent.com/pasbuild/registry/main/',
       Info.Url);
   finally
-    Info.Free;
+    Info.Free();
   end;
 end;
 
@@ -79,7 +77,7 @@ begin
     AssertEquals('Id updated', 'new-id', Info.Id);
     AssertEquals('Url updated', 'https://new-url/', Info.Url);
   finally
-    Info.Free;
+    Info.Free();
   end;
 end;
 
@@ -89,11 +87,11 @@ procedure TTestRepositoryList.TestCreateEmpty;
 var
   List: TRepositoryList;
 begin
-  List := TRepositoryList.Create;
+  List := TRepositoryList.Create();
   try
     AssertEquals('Empty list count', 0, List.Count);
   finally
-    List.Free;
+    List.Free();
   end;
 end;
 
@@ -101,8 +99,7 @@ procedure TTestRepositoryList.TestAddMultipleRepositories;
 var
   List: TRepositoryList;
 begin
-  List := TRepositoryList.Create;
-  List.FreeObjects := True;
+  List := TRepositoryList.Create();
   try
     List.Add(TRepositoryInfo.Create('internal', 'https://git.company.com/'));
     List.Add(TRepositoryInfo.Create('central', 'https://github.com/'));
@@ -110,7 +107,7 @@ begin
     AssertEquals('First id', 'internal', List[0].Id);
     AssertEquals('Second id', 'central', List[1].Id);
   finally
-    List.Free;
+    List.Free();
   end;
 end;
 
@@ -118,13 +115,12 @@ procedure TTestRepositoryList.TestFreeObjectsOwnership;
 var
   List: TRepositoryList;
 begin
-  List := TRepositoryList.Create;
-  List.FreeObjects := True;
+  List := TRepositoryList.Create();
   try
     List.Add(TRepositoryInfo.Create('test', 'https://example.com/'));
     AssertEquals('Has item', 1, List.Count);
   finally
-    List.Free;
+    List.Free();
   end;
 end;
 
@@ -132,12 +128,12 @@ end;
 
 procedure TTestProjectConfigRemoteFields.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
 end;
 
 procedure TTestProjectConfigRemoteFields.TearDown;
 begin
-  FConfig.Free;
+  FConfig.Free();
 end;
 
 procedure TTestProjectConfigRemoteFields.TestDescriptionDefaultEmpty;

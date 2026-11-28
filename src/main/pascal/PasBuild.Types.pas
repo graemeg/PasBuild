@@ -10,13 +10,10 @@
 
 unit PasBuild.Types;
 
-{$mode objfpc}{$H+}
-{$modeswitch advancedrecords}
-
 interface
 
 uses
-  Classes, SysUtils, fgl, contnrs;
+  Classes, SysUtils, Generics.Collections;
 
 type
   { Project type enumeration }
@@ -47,7 +44,7 @@ type
   end;
 
   { TConditionalPathList - Strongly-typed collection of conditional paths }
-  TConditionalPathList = class(specialize TFPGObjectList<TConditionalPath>)
+  TConditionalPathList = class(TList<TConditionalPath>)
   end;
 
   { TProfile - Represents a build profile with defines and compiler options }
@@ -57,8 +54,7 @@ type
     FDefines: TStringList;
     FCompilerOptions: TStringList;
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property Id: string read FId write FId;
     property Defines: TStringList read FDefines;
@@ -66,7 +62,7 @@ type
   end;
 
   { TProfileList - Strongly-typed collection of build profiles using generics }
-  TProfileList = class(specialize TFPGObjectList<TProfile>)
+  TProfileList = class(TList<TProfile>)
   public
     function FindById(const AId: string): TProfile;
   end;
@@ -88,8 +84,7 @@ type
     FResolvedModuleSourcePaths: TStringList;  // Source directories of module dependencies
     FBootstrapExclude: TStringList;     // Unit names excluded from bootstrap uses clause
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property ProjectType: TProjectType read FProjectType write FProjectType;
     property MainSource: string read FMainSource write FMainSource;
@@ -114,8 +109,7 @@ type
     FSourceDirectory: string;
     FFrameworkOptions: TStringList;
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property TestSource: string read FTestSource write FTestSource;
     property SourceDirectory: string read FSourceDirectory write FSourceDirectory;
@@ -128,7 +122,7 @@ type
     FDirectory: string;
     FFiltering: Boolean;
   public
-    constructor Create;
+    constructor Create();
 
     property Directory: string read FDirectory write FDirectory;
     property Filtering: Boolean read FFiltering write FFiltering;
@@ -139,8 +133,7 @@ type
   private
     FIncludeDirs: TStringList;
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property IncludeDirs: TStringList read FIncludeDirs;
   end;
@@ -158,7 +151,8 @@ type
   end;
 
   { List of repository configurations }
-  TRepositoryList = specialize TFPGObjectList<TRepositoryInfo>;
+  TRepositoryList = class(TList<TRepositoryInfo>)
+  end;
 
   { TDependencyInfo - External dependency declaration }
   TDependencyInfo = class
@@ -173,7 +167,8 @@ type
   end;
 
   { List of dependency declarations }
-  TDependencyList = specialize TFPGObjectList<TDependencyInfo>;
+  TDependencyList = class(TList<TDependencyInfo>)
+  end;
 
   { TProjectConfig - Complete project configuration }
   TProjectConfig = class
@@ -198,8 +193,7 @@ type
     FKeywords: TStringList;
     FRepositories: TRepositoryList;
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property Name: string read FName write FName;
     property Version: string read FVersion write FVersion;
@@ -231,8 +225,7 @@ type
     FDependencies: TStringList;
     FUnitsDirectory: string;
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     property Name: string read FName write FName;
     property Path: string read FPath write FPath;
@@ -244,22 +237,21 @@ type
   { TModuleRegistry - Registry for module resolution and lookup }
   TModuleRegistry = class
   private
-    FModules: TObjectList;
+    FModules: TList<TModuleInfo>;
     FModulesByName: TStringList;
     procedure ResolveArtifactsRecursive(AModule: TModuleInfo; AOriginalModule: TModuleInfo; VisitedModules: TStringList);
   public
-    constructor Create;
-    destructor Destroy; override;
+    constructor Create();
 
     procedure RegisterModule(AModule: TModuleInfo);
     function FindModuleByName(const AName: string): TModuleInfo;
     function FindModuleByPath(const APath: string): TModuleInfo;
     function FindModuleByDirName(const ADirName: string): TModuleInfo;
-    function GetBuildOrder: TList;
-    procedure FilterBuildOrder(var ABuildOrder: TList; const ASelectedModule: string);
+    function GetBuildOrder(): TList<TModuleInfo>;
+    procedure FilterBuildOrder(ABuildOrder: TList<TModuleInfo>; const ASelectedModule: string);
     procedure ResolveArtifacts(AModule: TModuleInfo);
 
-    property Modules: TObjectList read FModules;
+    property Modules: TList<TModuleInfo> read FModules;
   end;
 
 implementation
@@ -268,30 +260,24 @@ implementation
 
 constructor TConditionalPath.Create(const APath: string; const ACondition: string = '');
 begin
-  inherited Create;
+  inherited Create();
   FPath := APath;
   FCondition := ACondition;
 end;
 
 { TProfile }
 
-constructor TProfile.Create;
+constructor TProfile.Create();
 begin
-  inherited Create;
-  FDefines := TStringList.Create;
+  inherited Create();
+  FDefines := TStringList.Create();
   FDefines.Duplicates := dupIgnore;
   FDefines.Sorted := True;
 
-  FCompilerOptions := TStringList.Create;
+  FCompilerOptions := TStringList.Create();
   FCompilerOptions.Duplicates := dupIgnore;
 end;
 
-destructor TProfile.Destroy;
-begin
-  FDefines.Free;
-  FCompilerOptions.Free;
-  inherited Destroy;
-end;
 
 { TProfileList }
 
@@ -312,28 +298,26 @@ end;
 
 { TBuildConfig }
 
-constructor TBuildConfig.Create;
+constructor TBuildConfig.Create();
 begin
-  inherited Create;
-  FDefines := TStringList.Create;
+  inherited Create();
+  FDefines := TStringList.Create();
   FDefines.Duplicates := dupIgnore;
   FDefines.Sorted := True;
 
-  FCompilerOptions := TStringList.Create;
+  FCompilerOptions := TStringList.Create();
   FCompilerOptions.Duplicates := dupIgnore;
 
-  FUnitPaths := TConditionalPathList.Create;
-  FUnitPaths.FreeObjects := True;
+  FUnitPaths := TConditionalPathList.Create();
 
-  FIncludePaths := TConditionalPathList.Create;
-  FIncludePaths.FreeObjects := True;
+  FIncludePaths := TConditionalPathList.Create();
 
-  FResolvedModulePaths := TStringList.Create;
+  FResolvedModulePaths := TStringList.Create();
   FResolvedModulePaths.Duplicates := dupIgnore;
-  FResolvedModuleSourcePaths := TStringList.Create;
+  FResolvedModuleSourcePaths := TStringList.Create();
   FResolvedModuleSourcePaths.Duplicates := dupIgnore;
 
-  FBootstrapExclude := TStringList.Create;
+  FBootstrapExclude := TStringList.Create();
   FBootstrapExclude.CaseSensitive := False;
   FBootstrapExclude.Duplicates := dupIgnore;
   FBootstrapExclude.Sorted := True;
@@ -345,24 +329,13 @@ begin
   FManualUnitPaths := False;  // Auto-scan by default
 end;
 
-destructor TBuildConfig.Destroy;
-begin
-  FDefines.Free;
-  FCompilerOptions.Free;
-  FUnitPaths.Free;
-  FIncludePaths.Free;
-  FResolvedModulePaths.Free;
-  FResolvedModuleSourcePaths.Free;
-  FBootstrapExclude.Free;
-  inherited Destroy;
-end;
 
 { TTestConfig }
 
-constructor TTestConfig.Create;
+constructor TTestConfig.Create();
 begin
-  inherited Create;
-  FFrameworkOptions := TStringList.Create;
+  inherited Create();
+  FFrameworkOptions := TStringList.Create();
   FFrameworkOptions.Duplicates := dupIgnore;
 
   // Set defaults
@@ -370,69 +343,56 @@ begin
   FSourceDirectory := 'src/test/pascal';  // Standard layout by default
 end;
 
-destructor TTestConfig.Destroy;
-begin
-  FFrameworkOptions.Free;
-  inherited Destroy;
-end;
 
 { TResourcesConfig }
 
-constructor TResourcesConfig.Create;
+constructor TResourcesConfig.Create();
 begin
-  inherited Create;
+  inherited Create();
   FDirectory := 'src/main/resources';  // Default
   FFiltering := False;  // Default: no filtering
 end;
 
 { TSourcePackageConfig }
 
-constructor TSourcePackageConfig.Create;
+constructor TSourcePackageConfig.Create();
 begin
-  inherited Create;
-  FIncludeDirs := TStringList.Create;
+  inherited Create();
+  FIncludeDirs := TStringList.Create();
   FIncludeDirs.Duplicates := dupIgnore;
 end;
 
-destructor TSourcePackageConfig.Destroy;
-begin
-  FIncludeDirs.Free;
-  inherited Destroy;
-end;
 
 { TProjectConfig }
 
-constructor TProjectConfig.Create;
+constructor TProjectConfig.Create();
 begin
-  inherited Create;
-  FBuildConfig := TBuildConfig.Create;
-  FTestConfig := TTestConfig.Create;
-  FResourcesConfig := TResourcesConfig.Create;
-  FTestResourcesConfig := TResourcesConfig.Create;
+  inherited Create();
+  FBuildConfig := TBuildConfig.Create();
+  FTestConfig := TTestConfig.Create();
+  FResourcesConfig := TResourcesConfig.Create();
+  FTestResourcesConfig := TResourcesConfig.Create();
   FTestResourcesConfig.Directory := 'src/test/resources';  // Override default for test resources
-  FSourcePackageConfig := TSourcePackageConfig.Create;
-  FProfiles := TProfileList.Create;
-  FProfiles.FreeObjects := True;
+  FSourcePackageConfig := TSourcePackageConfig.Create();
+  FProfiles := TProfileList.Create();
 
   // Multi-module support
-  FModules := TStringList.Create;
+  FModules := TStringList.Create();
   FModules.Duplicates := dupIgnore;
 
-  FInactiveModules := TStringList.Create;
+  FInactiveModules := TStringList.Create();
   FInactiveModules.Duplicates := dupIgnore;
 
-  FModuleDependencies := TStringList.Create;
+  FModuleDependencies := TStringList.Create();
   FModuleDependencies.Duplicates := dupIgnore;
 
-  FDependencies := TDependencyList.Create;
-  FDependencies.FreeObjects := True;
+  FDependencies := TDependencyList.Create();
 
-  FKeywords := TStringList.Create;
+  FKeywords := TStringList.Create();
   FKeywords.Duplicates := dupIgnore;
   FKeywords.Sorted := True;
 
-  FRepositories := TRepositoryList.Create;
-  FRepositories.FreeObjects := True;
+  FRepositories := TRepositoryList.Create();
 
   // Set defaults
   FAuthor := 'Unknown';
@@ -440,28 +400,12 @@ begin
   FDescription := '';
 end;
 
-destructor TProjectConfig.Destroy;
-begin
-  FBuildConfig.Free;
-  FTestConfig.Free;
-  FResourcesConfig.Free;
-  FTestResourcesConfig.Free;
-  FSourcePackageConfig.Free;
-  FProfiles.Free;
-  FModules.Free;
-  FInactiveModules.Free;
-  FModuleDependencies.Free;
-  FDependencies.Free;
-  FKeywords.Free;
-  FRepositories.Free;
-  inherited Destroy;
-end;
 
 { TRepositoryInfo }
 
 constructor TRepositoryInfo.Create(const AId, AUrl: string);
 begin
-  inherited Create;
+  inherited Create();
   FId := AId;
   FUrl := AUrl;
 end;
@@ -470,45 +414,32 @@ end;
 
 constructor TDependencyInfo.Create(const AName, AVersion: string);
 begin
-  inherited Create;
+  inherited Create();
   FName := AName;
   FVersion := AVersion;
 end;
 
 { TModuleInfo implementation }
 
-constructor TModuleInfo.Create;
+constructor TModuleInfo.Create();
 begin
-  inherited Create;
-  FDependencies := TStringList.Create;
+  inherited Create();
+  FDependencies := TStringList.Create();
   FDependencies.Duplicates := dupIgnore;
   FConfig := nil;
 end;
 
-destructor TModuleInfo.Destroy;
-begin
-  FDependencies.Free;
-  if Assigned(FConfig) then
-    FConfig.Free;
-  inherited Destroy;
-end;
 
 { TModuleRegistry implementation }
 
-constructor TModuleRegistry.Create;
+constructor TModuleRegistry.Create();
 begin
-  inherited Create;
-  FModules := TObjectList.Create(True);  { Owns modules }
-  FModulesByName := TStringList.Create;
+  inherited Create();
+  FModules := TList<TModuleInfo>.Create();
+  FModulesByName := TStringList.Create();
   FModulesByName.Duplicates := dupError;  { Raise error on duplicate }
 end;
 
-destructor TModuleRegistry.Destroy;
-begin
-  FModulesByName.Free;
-  FModules.Free;
-  inherited Destroy;
-end;
 
 procedure TModuleRegistry.RegisterModule(AModule: TModuleInfo);
 begin
@@ -524,7 +455,7 @@ end;
 
 function TModuleRegistry.FindModuleByName(const AName: string): TModuleInfo;
 var
-  Index: Integer;
+  Index: Int;
 begin
   Index := FModulesByName.IndexOf(AName);
   if Index >= 0 then
@@ -535,14 +466,14 @@ end;
 
 function TModuleRegistry.FindModuleByPath(const APath: string): TModuleInfo;
 var
-  I: Integer;
+  I: Int;
 begin
   Result := nil;
   for I := 0 to FModules.Count - 1 do
   begin
-    if SameFileName(TModuleInfo(FModules[I]).Path, APath) then
+    if SameFileName(FModules[I].Path, APath) then
     begin
-      Result := TModuleInfo(FModules[I]);
+      Result := FModules[I];
       Exit;
     end;
   end;
@@ -550,14 +481,14 @@ end;
 
 function TModuleRegistry.FindModuleByDirName(const ADirName: string): TModuleInfo;
 var
-  I: Integer;
+  I: Int;
   Module: TModuleInfo;
   ModuleDir: string;
 begin
   Result := nil;
   for I := 0 to FModules.Count - 1 do
   begin
-    Module := TModuleInfo(FModules[I]);
+    Module := FModules[I];
     ModuleDir := ExtractFileName(ExcludeTrailingPathDelimiter(Module.Path));
     if SameText(ModuleDir, ADirName) then
     begin
@@ -567,17 +498,18 @@ begin
   end;
 end;
 
-function TModuleRegistry.GetBuildOrder: TList;
+function TModuleRegistry.GetBuildOrder(): TList<TModuleInfo>;
 var
   Visited, RecStack: TStringList;
+  Order: TList<TModuleInfo>;
 
   procedure Visit(const ModuleName: string);
   var
     Module: TModuleInfo;
-    I: Integer;
+    I: Int;
     DepName: string;
     DepModule: TModuleInfo;
-    StackIndex: Integer;
+    StackIndex: Int;
   begin
     Module := FindModuleByName(ModuleName);
     if Module = nil then
@@ -588,14 +520,9 @@ var
       Exit;
 
     { Check for cycle (module in recursion stack) }
-    StackIndex := RecStack.IndexOf(ModuleName);
-    if StackIndex >= 0 then
-    begin
-      { Cyclic dependency detected }
+    if RecStack.IndexOf(ModuleName) >= 0 then
       raise Exception.CreateFmt('Cyclic dependency detected: %s', [ModuleName]);
-    end;
 
-    { Add to recursion stack }
     RecStack.Add(ModuleName);
 
     { Visit all dependencies first (depth-first) }
@@ -605,50 +532,40 @@ var
       DepModule := FindModuleByName(DepName);
       if DepModule = nil then
         raise Exception.CreateFmt('Dependency not found: %s (required by %s)', [DepName, ModuleName]);
-
       Visit(DepName);
     end;
 
-    { Remove from recursion stack }
     StackIndex := RecStack.IndexOf(ModuleName);
     if StackIndex >= 0 then
       RecStack.Delete(StackIndex);
 
     { Mark as visited and add to build order }
     Visited.Add(ModuleName);
-    Result.Add(Module);
+    Order.Add(Module);
   end;
 
 var
-  I: Integer;
-  Module: TModuleInfo;
+  I: Int;
 begin
-  Result := TList.Create;
-  Visited := TStringList.Create;
-  RecStack := TStringList.Create;
-  try
-    Visited.Duplicates := dupIgnore;
-    RecStack.Duplicates := dupIgnore;
+  Order := TList<TModuleInfo>.Create();
+  Visited := TStringList.Create();
+  Visited.Duplicates := dupIgnore;
+  RecStack := TStringList.Create();
+  RecStack.Duplicates := dupIgnore;
 
-    { Visit all modules to build topological order }
-    for I := 0 to FModules.Count - 1 do
-    begin
-      Module := TModuleInfo(FModules[I]);
-      if Visited.IndexOf(Module.Name) < 0 then
-        Visit(Module.Name);
-    end;
-  finally
-    RecStack.Free;
-    Visited.Free;
-  end;
+  { Visit all modules to build topological order }
+  for I := 0 to FModules.Count - 1 do
+    if Visited.IndexOf(FModules[I].Name) < 0 then
+      Visit(FModules[I].Name);
+  Result := Order;
 end;
 
-procedure TModuleRegistry.FilterBuildOrder(var ABuildOrder: TList; const ASelectedModule: string);
+procedure TModuleRegistry.FilterBuildOrder(ABuildOrder: TList<TModuleInfo>; const ASelectedModule: string);
 
   procedure CollectTransitiveDeps(const AModuleName: string; ANeeded: TStringList);
   var
     Module: TModuleInfo;
-    I: Integer;
+    I: Int;
   begin
     if ANeeded.IndexOf(AModuleName) >= 0 then
       Exit;
@@ -666,83 +583,68 @@ var
   SelectedModuleInfo: TModuleInfo;
   ResolvedName: string;
   Needed: TStringList;
-  FilteredOrder: TList;
+  FilteredOrder: TList<TModuleInfo>;
   Module: TModuleInfo;
-  I: Integer;
+  I: Int;
 begin
   SelectedModuleInfo := FindModuleByName(ASelectedModule);
   if SelectedModuleInfo = nil then
     SelectedModuleInfo := FindModuleByDirName(ASelectedModule);
   if SelectedModuleInfo = nil then
   begin
-    ABuildOrder.Clear;
+    ABuildOrder.Clear();
     Exit;
   end;
 
   ResolvedName := SelectedModuleInfo.Name;
 
-  Needed := TStringList.Create;
-  try
-    Needed.Duplicates := dupIgnore;
-    Needed.Sorted := True;
+  Needed := TStringList.Create();
+  Needed.Duplicates := dupIgnore;
+  Needed.Sorted := True;
 
-    { If selected module is an aggregator (POM), expand to its child modules (Maven 4 behaviour) }
-    if (SelectedModuleInfo.Config <> nil) and
-       (SelectedModuleInfo.Config.BuildConfig.ProjectType = ptPom) then
+  { If selected module is an aggregator (POM), expand to its child modules (Maven 4 behaviour) }
+  if (SelectedModuleInfo.Config <> nil) and
+     (SelectedModuleInfo.Config.BuildConfig.ProjectType = ptPom) then
+  begin
+    { Add the aggregator itself (will be skipped at build time, but shown in summary) }
+    Needed.Add(ResolvedName);
+
+    { Find all modules whose path is under this aggregator's path }
+    for I := 0 to FModules.Count - 1 do
     begin
-      { Add the aggregator itself (will be skipped at build time, but shown in summary) }
-      Needed.Add(ResolvedName);
-
-      { Find all modules whose path is under this aggregator's path }
-      for I := 0 to FModules.Count - 1 do
-      begin
-        Module := TModuleInfo(FModules[I]);
-        if Pos(ExcludeTrailingPathDelimiter(SelectedModuleInfo.Path) + DirectorySeparator,
-               Module.Path) = 1 then
-          CollectTransitiveDeps(Module.Name, Needed);
-      end;
-    end
-    else
-      { Non-aggregator: just collect the module and its transitive dependencies }
-      CollectTransitiveDeps(ResolvedName, Needed);
-
-    { Filter build order to only include needed modules, preserving topological order }
-    FilteredOrder := TList.Create;
-    try
-      for I := 0 to ABuildOrder.Count - 1 do
-      begin
-        Module := TModuleInfo(ABuildOrder[I]);
-        if Needed.IndexOf(Module.Name) >= 0 then
-          FilteredOrder.Add(Module);
-      end;
-
-      ABuildOrder.Clear;
-      for I := 0 to FilteredOrder.Count - 1 do
-        ABuildOrder.Add(FilteredOrder[I]);
-    finally
-      FilteredOrder.Free;
+      Module := FModules[I];
+      if Pos(ExcludeTrailingPathDelimiter(SelectedModuleInfo.Path) + DirectorySeparator,
+             Module.Path) = 0 then
+        CollectTransitiveDeps(Module.Name, Needed);
     end;
-  finally
-    Needed.Free;
+  end
+  else
+    { Non-aggregator: just collect the module and its transitive dependencies }
+    CollectTransitiveDeps(ResolvedName, Needed);
+
+  { Filter build order to only include needed modules, preserving topological order }
+  FilteredOrder := TList<TModuleInfo>.Create();
+  for I := 0 to ABuildOrder.Count - 1 do
+  begin
+    Module := ABuildOrder[I];
+    if Needed.IndexOf(Module.Name) >= 0 then
+      FilteredOrder.Add(Module);
   end;
+
+  ABuildOrder.Clear();
+  for I := 0 to FilteredOrder.Count - 1 do
+    ABuildOrder.Add(FilteredOrder[I]);
 end;
 
 procedure TModuleRegistry.ResolveArtifacts(AModule: TModuleInfo);
-var
-  VisitedModules: TStringList;
 begin
-  { Use a set to track visited modules and avoid infinite loops in case of cycles }
-  VisitedModules := TStringList.Create;
-  try
-    ResolveArtifactsRecursive(AModule, AModule, VisitedModules);
-  finally
-    VisitedModules.Free;
-  end;
+  { Track visited modules to avoid infinite loops in case of cycles }
+  ResolveArtifactsRecursive(AModule, AModule, TStringList.Create());
 end;
 
 procedure TModuleRegistry.ResolveArtifactsRecursive(AModule: TModuleInfo; AOriginalModule: TModuleInfo; VisitedModules: TStringList);
 var
-  I: Integer;
+  I: Int;
   DepName: string;
   DepModule: TModuleInfo;
   UnitsPath, SourcePath: string;

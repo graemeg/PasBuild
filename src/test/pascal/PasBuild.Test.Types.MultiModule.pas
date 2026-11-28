@@ -10,12 +10,10 @@
 
 unit PasBuild.Test.Types.MultiModule;
 
-{$mode objfpc}{$H+}
-
 interface
 
 uses
-  Classes, SysUtils, fpcunit, testregistry,
+  Classes, SysUtils, blaise.testing,
   PasBuild.Types;
 
 type
@@ -96,12 +94,12 @@ end;
 
 procedure TTestProjectConfigPackaging.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
 end;
 
 procedure TTestProjectConfigPackaging.TearDown;
 begin
-  FConfig.Free;
+  FConfig.Free();
 end;
 
 procedure TTestProjectConfigPackaging.TestPackagingDefault;
@@ -136,12 +134,12 @@ end;
 
 procedure TTestProjectConfigModules.SetUp;
 begin
-  FConfig := TProjectConfig.Create;
+  FConfig := TProjectConfig.Create();
 end;
 
 procedure TTestProjectConfigModules.TearDown;
 begin
-  FConfig.Free;
+  FConfig.Free();
 end;
 
 procedure TTestProjectConfigModules.TestModulesListExists;

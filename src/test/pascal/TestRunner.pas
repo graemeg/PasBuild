@@ -10,52 +10,47 @@
 
 program TestRunner;
 
-{$mode objfpc}{$H+}
+{ The Blaise test runner.  During the port (docs/blaise-port.adoc) it lists
+  the test units ported so far; the rest are listed below, still in FPCUnit
+  form, and move up as their units are ported. }
 
 uses
-  Classes, SysUtils, fpcunit, testregistry, consoletestrunner,
+  blaise.testing, blaise.testing.runner.text,
   PasBuild.Test.Types.MultiModule,
-  PasBuild.Test.Config.MultiModule,
-  PasBuild.Test.ModuleDiscovery,
-  PasBuild.Test.Utils,
-  PasBuild.Test.Utils.Console,
-  PasBuild.Test.Repository,
-  PasBuild.Test.Config.Dependencies,
-  PasBuild.Test.Dependencies,
-  PasBuild.Test.Integration.Dependencies,
-  PasBuild.Test.Command.DependencyTree,
-  PasBuild.Test.Command.Resolve,
-  PasBuild.Test.Command.Test,
-  PasBuild.Test.NestedAggregator,
-  PasBuild.Test.Plugin,
-  PasBuild.Test.Bootstrap,
-  PasBuild.Test.ProcessResources,
-  PasBuild.Test.Command.SourcePackage,
-  PasBuild.Test.FindProjectRoot,
-  PasBuild.Test.Crypto.SHA256,
-  PasBuild.Test.Types.Remote,
-  PasBuild.Test.Settings,
-  PasBuild.Test.Config.ProjectMetadata,
-  PasBuild.Test.Remote.Registry,
-  PasBuild.Test.Remote.Manifest,
-  PasBuild.Test.Remote,
-  PasBuild.Test.Remote.Builder,
-  PasBuild.Test.Command.Publish,
-  PasBuild.Test.Forge,
-  PasBuild.Test.ProjectFlattener,
-  PasBuild.Test.Compiler.Blaise,
-  PasBuild.Test.Command.Install;
+  PasBuild.Test.Types.Remote;
 
-var
-  Application: TTestRunner;
+{ Not yet ported:
+  PasBuild.Test.Config.MultiModule
+  PasBuild.Test.ModuleDiscovery
+  PasBuild.Test.Utils
+  PasBuild.Test.Utils.Console
+  PasBuild.Test.Repository
+  PasBuild.Test.Config.Dependencies
+  PasBuild.Test.Dependencies
+  PasBuild.Test.Integration.Dependencies
+  PasBuild.Test.Command.DependencyTree
+  PasBuild.Test.Command.Resolve
+  PasBuild.Test.Command.Test
+  PasBuild.Test.NestedAggregator
+  PasBuild.Test.Plugin
+  PasBuild.Test.Bootstrap
+  PasBuild.Test.ProcessResources
+  PasBuild.Test.Command.SourcePackage
+  PasBuild.Test.FindProjectRoot
+  PasBuild.Test.Crypto.SHA256
+  PasBuild.Test.Settings
+  PasBuild.Test.Config.ProjectMetadata
+  PasBuild.Test.Remote.Registry
+  PasBuild.Test.Remote.Manifest
+  PasBuild.Test.Remote
+  PasBuild.Test.Remote.Builder
+  PasBuild.Test.Command.Publish
+  PasBuild.Test.Forge
+  PasBuild.Test.ProjectFlattener
+  PasBuild.Test.Compiler.Blaise
+  PasBuild.Test.Command.Install
+}
 
 begin
-  Application := TTestRunner.Create(nil);
-  try
-    Application.Initialize;
-    Application.Title := 'PasBuild FPCUnit Test Runner';
-    Application.Run;
-  finally
-    Application.Free;
-  end;
+  Halt(RunAll());
 end.
