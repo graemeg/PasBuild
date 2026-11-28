@@ -85,7 +85,7 @@ type
 implementation
 
 uses
-  StrUtils, Generics.Collections, Net.Http.Client, Net.Http.Client.Tls,
+  StrUtils, Generics.Collections, Net.Http.Client, Net.Http.Client.Tls, Net.Tls.Provider,
   Json.Types, Json.Reader, Encoding.Base64,
   PasBuild.Utils,
   PasBuild.Remote;
@@ -372,6 +372,7 @@ begin
   Result := 0;
   AResponse := '';
 
+  InstallOpenSSLProvider();  // forge APIs are https only; idempotent
   Client := THttpClient.Create();
   Headers := TList<string>.Create();
   Headers.Add('Authorization: Bearer ' + FToken);
@@ -391,6 +392,12 @@ begin
       TUtils.LogError('GitHub API connection failed: ' + E.Message);
       Exit;
     end;
+  end;
+  { No response: the connection or the TLS handshake failed }
+  if Response = nil then
+  begin
+    TUtils.LogError('GitHub API connection failed: no response from ' + AUrl);
+    Exit;
   end;
   Result := Response.Status;
   AResponse := Response.Body;

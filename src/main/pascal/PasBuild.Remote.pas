@@ -13,7 +13,7 @@ unit PasBuild.Remote;
 interface
 
 uses
-  Classes, SysUtils, Generics.Collections, Net.Http.Client, Net.Http.Client.Tls,
+  Classes, SysUtils, Generics.Collections, Net.Http.Client, Net.Http.Client.Tls, Net.Tls.Provider,
   PasBuild.Dependencies,
   PasBuild.Crypto.SHA256;
 
@@ -79,6 +79,9 @@ begin
   inherited Create();
   FConnectTimeout := AConnectTimeout;
   FReadTimeout := AReadTimeout;
+  { Registries and archives are served over https; without a provider every
+    fetch fails.  Installing it is idempotent. }
+  InstallOpenSSLProvider();
 end;
 
 static procedure TRemoteClient.ValidateUrlScheme(const AUrl: string);
@@ -141,6 +144,11 @@ begin
   Headers := TList<string>.Create();
   Headers.Add('User-Agent: PasBuild/1.0');
   Result := AClient.Request('GET', AUrl, Headers, '');
+  { The client returns no response, rather than raising, when the
+    connection or the TLS handshake fails (a certificate that does not
+    verify, for one); callers wrap this as "Cannot connect to ...". }
+  if Result = nil then
+    raise ENetworkError.Create('no response (the connection or the TLS handshake failed)');
 end;
 
 function TRemoteClient.FetchText(const AUrl: string): string;

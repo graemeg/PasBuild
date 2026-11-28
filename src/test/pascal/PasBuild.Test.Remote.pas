@@ -15,13 +15,15 @@ interface
 uses
   Classes, SysUtils, blaise.testing,
   PasBuild.Dependencies,
-  PasBuild.Remote;
+  PasBuild.Remote, Net.Tls.Provider;
 
 type
   TTestRemoteClientCreate = class(TTestCase)
   published
     procedure TestDefaultTimeouts;
     procedure TestCustomTimeouts;
+    procedure TestTlsProviderInstalled;
+    procedure TestNoResponseRaisesNetworkError;
   end;
 
   TTestRemoteExceptionTypes = class(TTestCase)
@@ -249,6 +251,43 @@ begin
   AssertTrue('Empty URL should be rejected', Raised);
 end;
 
+
+{ Registries and archives are fetched over https: a client must come with
+  a TLS provider, or every fetch fails with "no GTlsProvider is installed". }
+procedure TTestRemoteClientCreate.TestTlsProviderInstalled;
+var
+  Client: TRemoteClient;
+begin
+  Client := TRemoteClient.Create();
+  try
+    AssertTrue('a TLS provider is installed', GTlsProvider <> nil);
+  finally
+    Client.Free();
+  end;
+end;
+
+{ The HTTP client reports a failed connection or handshake (a certificate
+  that does not verify, say) by returning no response.  That must reach
+  the caller as an ENetworkError, not as an access violation. }
+procedure TTestRemoteClientCreate.TestNoResponseRaisesNetworkError;
+var
+  Client: TRemoteClient;
+  Raised: Boolean;
+begin
+  Client := TRemoteClient.Create(2, 2);
+  Raised := False;
+  try
+    try
+      Client.FetchText('https://127.0.0.1:1/packages/x.xml');
+    except
+      on E: ENetworkError do
+        Raised := True;
+    end;
+    AssertTrue('ENetworkError raised', Raised);
+  finally
+    Client.Free();
+  end;
+end;
 
 initialization
   RegisterTest(TTestRemoteClientCreate);
