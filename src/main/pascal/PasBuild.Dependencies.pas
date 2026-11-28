@@ -247,7 +247,7 @@ function TDependencyResolver.TryRemoteResolve(const AName, AVersion,
 var
   Manifest: TReleaseManifest;
   Builder: TRemoteBuilder;
-  CompilerName, CompilerVersion, MinVer, UnitsPath: string;
+  CompilerName, CompilerVersion, MinVer, UnitsPath, VersionError: string;
   CompilerList, ResolveStack, StackEntry: string;
   ConnTimeout, ReadTimeout, I: Int;
 begin
@@ -292,11 +292,10 @@ begin
     end;
 
     MinVer := Manifest.MinVersionFor(CompilerName);
-    if (MinVer <> '') and
-       (TUtils.CompareVersions(CompilerVersion, MinVer) < 0) then
-      raise EDependencyError.CreateFmt(
-        'Package "%s:%s" requires %s >= %s, but found %s',
-        [AName, AVersion, CompilerName, MinVer, CompilerVersion]);
+    VersionError := TUtils.PackageCompilerVersionError(AName + ':' + AVersion,
+      CompilerName, MinVer, CompilerVersion);
+    if VersionError <> '' then
+      raise EDependencyError.Create(VersionError);
 
     for I := 0 to Length(Manifest.Dependencies) - 1 do
       ResolveOne(

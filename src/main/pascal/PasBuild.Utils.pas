@@ -125,6 +125,12 @@ type
       unknown AVersion ('') is not held against the compiler. }
     static function CompilerSupportError(const ARequirements: TCompilerRequirementArray;
       const ACompiler, AVersion, AProject: string): string;
+    { Why a registry package APackage ('name:version'), which needs ACompiler
+      AMinimum or later, cannot be built with the AFound version of it: ''
+      when it can (or AMinimum is ''); a found version of '' means the
+      compiler could not be run to report one. }
+    static function PackageCompilerVersionError(
+      const APackage, ACompiler, AMinimum, AFound: string): string;
 
     { Cross-process remote-resolve stack (comma-separated name:version
       entries carried in the PASBUILD_RESOLVE_STACK environment variable)
@@ -671,6 +677,22 @@ begin
   end;
   Result := Format('%s cannot be built with %s: it declares %s (<compilers> in project.xml)',
     [AProject, LowerCase(ACompiler), Listed]);
+end;
+
+static function TUtils.PackageCompilerVersionError(
+  const APackage, ACompiler, AMinimum, AFound: string): string;
+begin
+  Result := '';
+  if AMinimum = '' then
+    Exit;
+  if AFound = '' then
+    Result := Format('Package "%s" requires %s %s or later, but %s could not be run ' +
+      'to report its version: install it and put it on the PATH, or give its path ' +
+      'in ~/.pasbuild/settings.xml (<compilers>) or with --compiler',
+      [APackage, ACompiler, AMinimum, ACompiler])
+  else if CompareVersions(AFound, AMinimum) < 0 then
+    Result := Format('Package "%s" requires %s %s or later, but this is %s %s',
+      [APackage, ACompiler, AMinimum, ACompiler, AFound]);
 end;
 
 static function TUtils.ResolveStackContains(const AStack, AEntry: string): Boolean;

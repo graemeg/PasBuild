@@ -41,6 +41,11 @@ type
     procedure TestOlderCompilerIsRefused;
     procedure TestPreReleaseOfTheMinimumIsAccepted;
     procedure TestUnknownCompilerVersionIsNotRefused;
+    { A registry package's minimum compiler version: the message a
+      consumer sees }
+    procedure TestPackageMinimumMet;
+    procedure TestPackageCompilerTooOld;
+    procedure TestPackageCompilerVersionUnknown;
   end;
 
   { Which compiler executable a run uses: --compiler, else the project's
@@ -239,6 +244,38 @@ begin
   Reqs[0] := Requirement('blaise', '0.16.0');
   AssertEquals('a version that cannot be read is not held against it', '',
     TUtils.CompilerSupportError(Reqs, 'blaise', '', 'p'));
+end;
+
+procedure TTestCompilerSupportCheck.TestPackageMinimumMet;
+begin
+  AssertEquals('', TUtils.PackageCompilerVersionError('fpgui-framework:2.1.1', 'fpc', '3.2.2', '3.2.2'));
+  AssertEquals('no minimum', '', TUtils.PackageCompilerVersionError('p:1.0.0', 'fpc', '', ''));
+end;
+
+procedure TTestCompilerSupportCheck.TestPackageCompilerTooOld;
+var
+  Msg: string;
+begin
+  Msg := TUtils.PackageCompilerVersionError('fpgui-framework:2.1.1', 'fpc', '3.2.2', '3.0.4');
+  AssertTrue('names the package: ' + Msg, Pos('fpgui-framework:2.1.1', Msg) >= 0);
+  AssertTrue('the minimum: ' + Msg, Pos('fpc 3.2.2 or later', Msg) >= 0);
+  AssertTrue('what was found: ' + Msg, Pos('fpc 3.0.4', Msg) >= 0);
+end;
+
+{ No version at all means the compiler could not be run (not installed, not
+  on the PATH): saying "but found" with nothing after it told the user
+  nothing. }
+procedure TTestCompilerSupportCheck.TestPackageCompilerVersionUnknown;
+var
+  Msg: string;
+begin
+  Msg := TUtils.PackageCompilerVersionError('fpgui-framework:2.1.1', 'fpc', '3.2.2', '');
+  AssertTrue('refused: ' + Msg, Msg <> '');
+  AssertTrue('says the compiler could not be run: ' + Msg,
+    Pos('could not be run', Msg) >= 0);
+  AssertTrue('says how to point PasBuild at it: ' + Msg,
+    (Pos('settings.xml', Msg) >= 0) and (Pos('--compiler', Msg) >= 0));
+  AssertEquals('no dangling "found"', -1, Pos('found', Msg));
 end;
 
 { TTestCompilerChoice }
