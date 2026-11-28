@@ -13,7 +13,7 @@ unit PasBuild.Settings;
 interface
 
 uses
-  Classes, SysUtils, Generics.Collections, Xml.Types, Xml.Reader,
+  Classes, SysUtils, StrUtils, Generics.Collections, Xml.Types, Xml.Reader,
   PasBuild.Types;
 
 type
@@ -164,6 +164,11 @@ begin
   begin
     Name := LowerCase(GetNodeText(Element, 'name'));
     Path := GetNodeText(Element, 'path');
+    { a path written from the home directory, as in a shell }
+    if Path = '~' then
+      Path := GetUserDir()
+    else if StartsStr('~/', Path) or StartsStr('~\', Path) then
+      Path := GetUserDir() + Copy(Path, 2, Length(Path) - 2);
     if (Name <> '') and (Path <> '') then
       ASettings.CompilerPaths[Name] := Path;
   end;

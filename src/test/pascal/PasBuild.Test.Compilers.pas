@@ -57,6 +57,7 @@ type
     procedure TestEnvironmentUsedWhenItIsAnyDeclaredKind;
     procedure TestSettingsGiveTheDeclaredCompilersPath;
     procedure TestSettingsParseCompilerPaths;
+    procedure TestSettingsPathMayStartAtHome;
   end;
 
   TTestPublishedCompilers = class(TTestCase)
@@ -338,6 +339,28 @@ begin
   Settings := TSettingsLoader.LoadSettings(Path);
   try
     AssertEquals('/opt/blaise/bin/blaise', Settings.CompilerPaths['blaise']);
+  finally
+    Settings.Free();
+    DeleteFile(Path);
+  end;
+end;
+
+{ A path written from the home directory, as a shell would take it
+  (~/devel/blaise/compiler/target/blaise). }
+procedure TTestCompilerChoice.TestSettingsPathMayStartAtHome;
+var
+  Path: string;
+  Settings: TSettings;
+begin
+  Path := IncludeTrailingPathDelimiter(GetTempDir()) +
+    'pasbuild-settings-home-' + IntToStr(GetProcessID()) + '.xml';
+  WriteFile(Path,
+    '<settings><compilers><compiler><name>blaise</name>' +
+    '<path>~/devel/blaise/bin/blaise</path>' +
+    '</compiler></compilers></settings>');
+  Settings := TSettingsLoader.LoadSettings(Path);
+  try
+    AssertEquals(GetUserDir() + 'devel/blaise/bin/blaise', Settings.CompilerPaths['blaise']);
   finally
     Settings.Free();
     DeleteFile(Path);
