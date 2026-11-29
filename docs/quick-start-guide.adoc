@@ -951,6 +951,8 @@ Registries are checked in declaration order. Each URL must use HTTPS and end in 
 </settings>
 ----
 
+Every `settings.xml` element is described in <<settings-xml>>.
+
 **Offline and refetch:**
 
 [source,shell]
@@ -1023,6 +1025,8 @@ machine, not the project, so they go in `settings.xml`:
   </compilers>
 </settings>
 ----
+
+See <<settings-compilers>> for the details, including `~` paths.
 
 `pasbuild init` asks which compiler a new project targets (offering the
 one PasBuild found) and its oldest supported version, writes
@@ -1777,7 +1781,7 @@ pasbuild publish --archive-url <url> [--registry <id>] [--sha256 <hex>] [--dry-r
   `<repoUrl>` and `<keywords>` are optional and are copied into the registry listing.
 * The library compiles with its default configuration (no profile), since consumers
   build it that way.
-* `<compilers>` lists the compilers it supports (see <<Supported Compilers>>);
+* `<compilers>` lists the compilers it supports (see <<_supported_compilers,Supported Compilers>>);
   without it the release is published for the compiler `publish` ran with only.
 
 **Workflow:**
@@ -2083,6 +2087,201 @@ If `project.xml` already exists, returns error: `"Project already initialized"`
   </profiles>
 </project>
 ----
+
+[[settings-xml]]
+=== User Settings (`settings.xml`)
+
+`~/.pasbuild/settings.xml` holds settings that belong to the machine rather
+than to a project: where the compilers are installed, which package
+registries to use, and how PasBuild talks to them.  It is the counterpart of
+Maven's `~/.m2/settings.xml`.  On Windows, `~` is the user's profile
+directory (`%USERPROFILE%\.pasbuild\settings.xml`).
+
+The file is optional, and so is each section in it.  A missing file, or a
+missing element, leaves the default in place.  Elements PasBuild does not
+recognise are ignored without a warning.
+
+==== Complete Example
+
+[source,xml]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<settings>
+  <!-- Where this machine's compilers are installed -->
+  <compilers>
+    <compiler>
+      <name>blaise</name>
+      <path>~/devel/blaise/compiler/target/blaise</path>
+    </compiler>
+    <compiler>
+      <name>fpc</name>
+      <path>/opt/fpc-3.3.1/bin/fpc</path>
+    </compiler>
+  </compilers>
+
+  <!-- Package registries for remote dependencies, checked in this order -->
+  <repositories>
+    <repository>
+      <id>company-internal</id>
+      <url>https://git.example.com/pasbuild-registry/raw/branch/main/</url>
+    </repository>
+    <repository>
+      <id>central</id>
+      <url>https://raw.githubusercontent.com/graemeg/pasbuild-registry/main/</url>
+    </repository>
+  </repositories>
+
+  <!-- Never contact a registry (the same as --offline on every build) -->
+  <offlineMode>false</offlineMode>
+
+  <!-- Registry HTTP timeouts, in seconds -->
+  <http>
+    <connectTimeout>30</connectTimeout>
+    <readTimeout>60</readTimeout>
+  </http>
+</settings>
+----
+
+==== Settings Reference
+
+[cols="2,1,4"]
+|===
+|Element |Default |Meaning
+
+|`<compilers>/<compiler>`
+|_none_
+|The location of one compiler on this machine.  See <<settings-compilers>>.
+
+|`<repositories>/<repository>`
+|the `central` registry
+|A package registry to fetch remote dependencies from.  See <<settings-repositories>>.
+
+|`<offlineMode>`
+|`false`
+|When `true`, no registry is contacted: dependencies must already be in the
+local repository (`~/.pasbuild/repository`).  The same as passing `--offline`
+to every build.
+
+|`<http>/<connectTimeout>`
+|`30`
+|Seconds to wait for a connection to a registry.
+
+|`<http>/<readTimeout>`
+|`60`
+|Seconds to wait for data from a registry once connected.
+|===
+
+[[settings-compilers]]
+==== `<compilers>`
+
+Each `<compiler>` gives the executable PasBuild runs for one kind of
+compiler.
+
+[cols="1,4"]
+|===
+|Element |Value
+
+|`<name>`
+|The kind of compiler: `fpc` or `blaise`.  Letter case does not matter
+(`Blaise` and `blaise` are the same).
+
+|`<path>`
+|The compiler executable.  A path that starts with `~/` (or `~\` on
+Windows), or is just `~`, is taken from the home directory, as in a shell.
+Other paths are used as written, so use absolute paths.
+|===
+
+A `<compiler>` without both a `<name>` and a `<path>` is ignored.  When a
+name appears more than once, the last entry wins.
+
+*When the paths are used.*  These paths come into play only for a project
+that declares the compilers it builds with in its own `project.xml`
+`<compilers>` section (see <<_supported_compilers,Supported Compilers>>).  For such a project,
+PasBuild chooses the compiler as follows:
+
+. `--compiler <path>` on the command line always wins, and
+  `settings.xml` is not consulted.
+. Otherwise, when `PASBUILD_COMPILER` names a compiler of one of the
+  declared kinds, that compiler is used.
+. Otherwise, PasBuild uses the *first* compiler the project declares, at
+  the path `settings.xml` gives for that name.
+. When `settings.xml` has no path for that name, PasBuild runs the name
+  itself (`fpc` or `blaise`) from the `PATH`.
+
+A project without a `<compilers>` declaration does not use these paths: it
+is built with `PASBUILD_COMPILER`, otherwise `fpc` from the `PATH`.
+
+*Example.*  With the settings above, a project declaring:
+
+[source,xml]
+----
+<compilers>
+  <compiler>
+    <name>blaise</name>
+    <minimumVersion>0.16.0</minimumVersion>
+  </compiler>
+</compilers>
+----
+
+is built with `~/devel/blaise/compiler/target/blaise` (the home directory
+expanded), and an FPC-only project in the same shell is built with
+`/opt/fpc-3.3.1/bin/fpc`.  Neither needs `--compiler`.  The build log
+reports the choice:
+
+[source]
+----
+[INFO] Compiler: Blaise (/home/me/devel/blaise/compiler/target/blaise), as project.xml declares
+----
+
+Do not confuse this section with the `<compilers>` section of
+`project.xml`.  The project's section says _which_ compilers (and minimum
+versions) the project supports and travels with the project.  The
+`settings.xml` section says _where_ those compilers are on one machine and
+is never published.
+
+[[settings-repositories]]
+==== `<repositories>`
+
+Each `<repository>` names a package registry.
+
+[cols="1,4"]
+|===
+|Element |Value
+
+|`<id>`
+|A short name for the registry, such as `central` or `company-internal`.
+`publish --registry <id>` selects a registry by this name.
+
+|`<url>`
+|The registry's base URL.  It must use `https://`; `http://` is accepted
+only for a loopback address (`localhost`, `127.0.0.1`), for testing a local
+registry.
+|===
+
+A `<repository>` without both an `<id>` and a `<url>` is ignored.
+Registries are checked in the order they are listed.
+
+The registry list comes from the *first* of these sources that defines one;
+the sources are not merged:
+
+. `<repositories>` in the project's `project.xml`
+. `<repositories>` in `~/.pasbuild/settings.xml`
+. The `PASBUILD_REGISTRY_URL` environment variable
+. The built-in `central` registry
+  (`https://raw.githubusercontent.com/graemeg/pasbuild-registry/main/`)
+
+So a project that lists its own registries ignores those in
+`settings.xml`.  `publish` follows the same order: `--registry <id>` looks
+for the id in `project.xml` and then in `settings.xml`; without it, the
+first registry found is used.
+
+==== Values
+
+* `<offlineMode>` is on only for the value `true`, in any letter case.
+  Any other value leaves it off.
+* `<connectTimeout>` and `<readTimeout>` must be whole numbers.  A value
+  that is not one is ignored, and the default applies.
+* Surrounding whitespace in every value is ignored.
 
 == Command-Line Reference
 

@@ -262,7 +262,8 @@ pasbuild package
   from the PATH, or from the path `~/.pasbuild/settings.xml` gives it.
   `--compiler <path>` overrides the choice for one build, and a project
   without `<compilers>` uses `PASBUILD_COMPILER`, else FPC.  See
-  link:docs/quick-start-guide.adoc#_supported_compilers[Supported Compilers].
+  link:docs/quick-start-guide.adoc#_supported_compilers[Supported Compilers]
+  and link:docs/quick-start-guide.adoc#settings-xml[User Settings].
 
 *For remote dependencies and `publish`:*
 
