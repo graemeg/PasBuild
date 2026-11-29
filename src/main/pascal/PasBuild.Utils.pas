@@ -970,25 +970,33 @@ begin
     Result := (AActiveDefines <> nil) and (AActiveDefines.IndexOf(ACondition) >= 0);
 end;
 
-{ The first conditional path that APath (relative to the base directory)
-  starts with; nil when none does. }
-function MatchConditional(const ARelativePath: string; AConditionalPaths: TConditionalPathList): TConditionalPath;
+{ Whether a scanned directory (ARelativePath, relative to the base
+  directory) is kept: when no conditional path covers it, or when the
+  condition of any one that does holds.  A directory may be listed under
+  several conditions (fpGUI lists corelib/x11 for LINUX and for FREEBSD). }
+function ConditionalPathAllows(const ARelativePath: string;
+  AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): Boolean;
 var
   I: Int;
+  Covered: Boolean;
 begin
-  Result := nil;
   if AConditionalPaths = nil then
-    Exit;
+    Exit(True);
+  Covered := False;
   for I := 0 to AConditionalPaths.Count - 1 do
     if StartsStr(ForwardSlashes(AConditionalPaths[I].Path), ForwardSlashes(ARelativePath)) then
-      Exit(AConditionalPaths[I]);
+    begin
+      if TUtils.IsConditionMet(AConditionalPaths[I].Condition, AActiveDefines) then
+        Exit(True);
+      Covered := True;
+    end;
+  Result := not Covered;
 end;
 
 static function TUtils.ScanForUnitPathsFiltered(const ABaseDir: string; AConditionalPaths: TConditionalPathList; AActiveDefines: TStringList): TStringList;
 var
   AllPaths: TStringList;
   Path: string;
-  Match: TConditionalPath;
   I: Int;
 begin
   Result := TStringList.Create();
@@ -999,9 +1007,8 @@ begin
   for I := 0 to AllPaths.Count - 1 do
   begin
     Path := AllPaths[I];
-    Match := MatchConditional(ExtractRelativePath(ABaseDir, Path), AConditionalPaths);
-    // A conditional path is included only when its condition holds
-    if (Match = nil) or IsConditionMet(Match.Condition, AActiveDefines) then
+    if ConditionalPathAllows(ExtractRelativePath(ABaseDir, Path), AConditionalPaths,
+      AActiveDefines) then
       Result.Add(Path);
   end;
 end;
@@ -1010,7 +1017,6 @@ static function TUtils.ScanForIncludePathsFiltered(const ABaseDir: string; ACond
 var
   DirList, UnitDirs: TStringList;
   Dir: string;
-  Match: TConditionalPath;
   I: Int;
 begin
   Result := TStringList.Create();
@@ -1028,8 +1034,8 @@ begin
     Dir := DirList[I];
     if not DirectoryContainsIncludeFiles(Dir) then
       Continue;
-    Match := MatchConditional(ExtractRelativePath(ABaseDir, Dir), AConditionalPaths);
-    if (Match = nil) or IsConditionMet(Match.Condition, AActiveDefines) then
+    if ConditionalPathAllows(ExtractRelativePath(ABaseDir, Dir), AConditionalPaths,
+      AActiveDefines) then
       Result.Add(Dir);
   end;
 end;

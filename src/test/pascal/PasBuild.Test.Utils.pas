@@ -14,15 +14,31 @@ interface
 
 uses
   StrUtils,
-  Classes, SysUtils, blaise.testing,
+  Classes, SysUtils, IO.Files, blaise.testing,
   PasBuild.CLI,
   PasBuild.Utils,
   PasBuild.Compiler.Backend,
   PasBuild.Compiler.FPC,
   PasBuild.Compiler.Blaise,
-  PasBuild.Compiler.Factory;
+  PasBuild.Compiler.Factory,
+  PasBuild.Types;
 
 type
+  { A directory listed under several conditions (fpGUI lists corelib/x11
+    for LINUX and for FREEBSD) is scanned when any of them holds. }
+  TTestConditionalPathScan = class(TTestCase)
+  private
+    FBase: string;
+    FPaths: TConditionalPathList;
+    FDefines: TStringList;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestIncludePath_AnyListedConditionHolds;
+    procedure TestUnitPath_AnyListedConditionHolds;
+  end;
+
   { Test TUtils.QuotePath }
   TTestQuotePath = class(TTestCase)
   published
@@ -170,6 +186,59 @@ type
   end;
 
 implementation
+
+procedure TTestConditionalPathScan.SetUp;
+begin
+  FBase := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-condscan-' +
+    IntToStr(GetProcessID()) + DirectorySeparator;
+  ForceDirectories(FBase + 'corelib' + DirectorySeparator + 'x11');
+  ForceDirectories(FBase + 'corelib' + DirectorySeparator + 'gdi');
+  WriteFile(FBase + 'corelib' + DirectorySeparator + 'x11' + DirectorySeparator + 'impl.inc', '');
+  WriteFile(FBase + 'corelib' + DirectorySeparator + 'x11' + DirectorySeparator + 'u.pas', 'unit u;');
+  WriteFile(FBase + 'corelib' + DirectorySeparator + 'gdi' + DirectorySeparator + 'impl.inc', '');
+  WriteFile(FBase + 'corelib' + DirectorySeparator + 'gdi' + DirectorySeparator + 'u.pas', 'unit u;');
+  FPaths := TConditionalPathList.Create();
+  FPaths.Add(TConditionalPath.Create('corelib/x11', 'PB_NOT_DEFINED'));
+  FPaths.Add(TConditionalPath.Create('corelib/x11', 'PB_DEFINED'));
+  FPaths.Add(TConditionalPath.Create('corelib/gdi', 'PB_ALSO_NOT_DEFINED'));
+  FDefines := TStringList.Create();
+  FDefines.Add('PB_DEFINED');
+end;
+
+procedure TTestConditionalPathScan.TearDown;
+begin
+  DeleteTree(ExcludeTrailingPathDelimiter(FBase));
+end;
+
+function ListHas(AList: TStringList; const ASuffix: string): Boolean;
+var
+  I: Int;
+begin
+  Result := False;
+  for I := 0 to AList.Count - 1 do
+    if EndsStr(ASuffix, ExcludeTrailingPathDelimiter(AList[I])) then
+      Exit(True);
+end;
+
+procedure TTestConditionalPathScan.TestIncludePath_AnyListedConditionHolds;
+var
+  Found: TStringList;
+begin
+  Found := TUtils.ScanForIncludePathsFiltered(FBase, FPaths, FDefines);
+  AssertTrue('x11: its second condition holds: ' + Found.Text,
+    ListHas(Found, 'corelib' + DirectorySeparator + 'x11'));
+  AssertFalse('gdi: its only condition does not: ' + Found.Text,
+    ListHas(Found, 'corelib' + DirectorySeparator + 'gdi'));
+end;
+
+procedure TTestConditionalPathScan.TestUnitPath_AnyListedConditionHolds;
+var
+  Found: TStringList;
+begin
+  Found := TUtils.ScanForUnitPathsFiltered(FBase, FPaths, FDefines);
+  AssertTrue('x11: ' + Found.Text, ListHas(Found, 'corelib' + DirectorySeparator + 'x11'));
+  AssertFalse('gdi: ' + Found.Text, ListHas(Found, 'corelib' + DirectorySeparator + 'gdi'));
+end;
 
 { AList given the ADelim-separated parts of AText (empty parts kept). }
 procedure SplitInto(AList: TStringList; const AText: string; ADelim: Byte);
@@ -1035,5 +1104,6 @@ initialization
   RegisterTest(TTestTailLines);
   RegisterTest(TTestCompareVersions);
   RegisterTest(TTestResolveStack);
+  RegisterTest(TTestConditionalPathScan);
 
 end.
