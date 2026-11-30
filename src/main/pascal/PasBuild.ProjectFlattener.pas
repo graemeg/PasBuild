@@ -16,7 +16,8 @@ unit PasBuild.ProjectFlattener;
   works once the module is shipped on its own, as in a published source
   archive, so the flattened form:
 
-  - writes the effective (inherited) <version> when the module omits it;
+  - writes the effective (inherited) <version> when the module omits it,
+    and likewise <author>, <license> and <repoUrl>;
   - replaces <moduleDependencies> with <dependencies> entries naming the
     published package and version of each library sibling;
   - drops dependencies on non-library siblings (applications, tools): those
@@ -64,6 +65,30 @@ begin
   Result := -1;
 end;
 
+{ Insert <AName>AValue</AName> into ARoot after the last of the elements
+  named in AAnchors that is present (at the end when none is). }
+procedure InsertElementAfter(ARoot: TXMLElement; const AAnchors: array of string;
+  const AName, AValue: string);
+var
+  At, I, K: Int;
+  After: TList<TXMLNode>;
+begin
+  At := -1;
+  for K := 0 to High(AAnchors) do
+  begin
+    I := IndexOfElement(ARoot, AAnchors[K]);
+    if I > At then
+      At := I;
+  end;
+  After := TList<TXMLNode>.Create();
+  if At >= 0 then
+    while ARoot.Count > At + 1 do
+      After.Add(ARoot.Extract(At + 1));
+  ARoot.AddElement(AName, AValue);
+  for I := 0 to After.Count - 1 do
+    ARoot.Add(After[I]);
+end;
+
 { TProjectFlattener }
 
 static procedure TProjectFlattener.ResolveModuleDependencies(
@@ -105,8 +130,7 @@ var
   Doc: TXMLDocument;
   Root, Deps, Dep, Compilers, Compiler: TXMLElement;
   Names, Versions: TStringList;
-  After: TList<TXMLNode>;
-  I, NameAt: Int;
+  I: Int;
 begin
   Names := TStringList.Create();
   Versions := TStringList.Create();
@@ -119,16 +143,17 @@ begin
 
   // Inherited version, placed after <name>
   if IndexOfElement(Root, 'version') < 0 then
-  begin
-    NameAt := IndexOfElement(Root, 'name');
-    After := TList<TXMLNode>.Create();
-    if NameAt >= 0 then
-      while Root.Count > NameAt + 1 do
-        After.Add(Root.Extract(NameAt + 1));
-    Root.AddElement('version', AConfig.Version);
-    for I := 0 to After.Count - 1 do
-      Root.Add(After[I]);
-  end;
+    InsertElementAfter(Root, ['name'], 'version', AConfig.Version);
+
+  // Inherited metadata, after the version: a published module's archive
+  // and registry entry need them
+  if (IndexOfElement(Root, 'author') < 0) and AConfig.AuthorDeclared then
+    InsertElementAfter(Root, ['name', 'version'], 'author', AConfig.Author);
+  if (IndexOfElement(Root, 'license') < 0) and AConfig.LicenseDeclared then
+    InsertElementAfter(Root, ['name', 'version', 'author'], 'license', AConfig.License);
+  if (IndexOfElement(Root, 'repoUrl') < 0) and (AConfig.RepoUrl <> '') then
+    InsertElementAfter(Root, ['name', 'version', 'author', 'license'], 'repoUrl',
+      AConfig.RepoUrl);
 
   // Inherited compilers: what the aggregator declares for its modules
   if (IndexOfElement(Root, 'compilers') < 0) and (Length(AConfig.Compilers) > 0) then

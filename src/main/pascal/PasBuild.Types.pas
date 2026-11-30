@@ -187,6 +187,8 @@ type
     FVersion: string;
     FAuthor: string;
     FLicense: string;
+    FAuthorDeclared: Boolean;
+    FLicenseDeclared: Boolean;
     FProjectUrl: string;
     FRepoUrl: string;
     FBuildConfig: TBuildConfig;
@@ -203,13 +205,20 @@ type
     FKeywords: TStringList;
     FRepositories: TRepositoryList;
     FCompilers: TCompilerRequirementArray;
+    procedure SetAuthor(const AValue: string);
+    procedure SetLicense(const AValue: string);
   public
     constructor Create;
 
     property Name: string read FName write FName;
     property Version: string read FVersion write FVersion;
-    property Author: string read FAuthor write FAuthor;
-    property License: string read FLicense write FLicense;
+    { 'Unknown' and 'Proprietary' until set; setting one (from
+      project.xml, by inheritance from an aggregator, or in code) marks it
+      declared, which publishing requires. }
+    property Author: string read FAuthor write SetAuthor;
+    property License: string read FLicense write SetLicense;
+    property AuthorDeclared: Boolean read FAuthorDeclared;
+    property LicenseDeclared: Boolean read FLicenseDeclared;
     property Description: string read FDescription write FDescription;
     property ProjectUrl: string read FProjectUrl write FProjectUrl;
     property RepoUrl: string read FRepoUrl write FRepoUrl;
@@ -381,6 +390,18 @@ end;
 
 
 { TProjectConfig }
+
+procedure TProjectConfig.SetAuthor(const AValue: string);
+begin
+  FAuthor := AValue;
+  FAuthorDeclared := True;
+end;
+
+procedure TProjectConfig.SetLicense(const AValue: string);
+begin
+  FLicense := AValue;
+  FLicenseDeclared := True;
+end;
 
 constructor TProjectConfig.Create;
 begin

@@ -54,6 +54,8 @@ type
     procedure TestRejectsMissingVersion;
     procedure TestRejectsMissingAuthor;
     procedure TestRejectsMissingLicense;
+    { The Unknown/Proprietary defaults must never reach a registry }
+    procedure TestRejectsUndeclaredAuthorAndLicense;
     procedure TestAcceptsLibraryPackaging;
   end;
 
@@ -413,6 +415,30 @@ begin
       AssertTrue('Should have errors', Errors.Count > 0);
       AssertTrue('Error mentions license',
         Pos('license', LowerCase(Errors.Text)) >= 0);
+    finally
+      Errors.Free();
+    end;
+  finally
+    Config.Free();
+  end;
+end;
+
+procedure TTestPublishValidation.TestRejectsUndeclaredAuthorAndLicense;
+var
+  Config: TProjectConfig;
+  Errors: TStringList;
+begin
+  Config := TProjectConfig.Create();
+  try
+    Config.Name := 'mylib';
+    Config.Version := '1.0.0';
+    Config.BuildConfig.ProjectType := ptLibrary;
+
+    Errors := TPublishCommand.ValidateForPublish(Config);
+    try
+      AssertEquals('Author and license errors', 2, Errors.Count);
+      AssertTrue('Mentions author', Pos('author', Errors[0]) >= 0);
+      AssertTrue('Mentions license', Pos('license', Errors[1]) >= 0);
     finally
       Errors.Free();
     end;

@@ -45,6 +45,7 @@ var
   Executor: TCommandExecutor;
   Command: TBuildCommand;
   Registry: TModuleRegistry;
+  SelectedInfo: TModuleInfo;
   Resolver: TDependencyResolver;
   AggregatorDir: string;
   ProjectDir, OriginalDir: string;
@@ -310,7 +311,20 @@ begin
               Command := TAggregatedPackageCommand.Create(Config, Args.ProfileIds, Registry, Args.SelectedModule);
 
             bgSourcePackage:
-              Command := TAggregatedSourcePackageCommand.Create(Config, Args.ProfileIds, Registry, Args.SelectedModule);
+            begin
+              { One module is packaged on its own, as publish does, so that
+                its archive builds without the rest of the project; an
+                aggregator module still gets the aggregated layout }
+              SelectedInfo := nil;
+              if Args.SelectedModule <> '' then
+                SelectedInfo := Registry.FindModuleByName(Args.SelectedModule);
+              if (SelectedInfo <> nil) and
+                 (SelectedInfo.Config.BuildConfig.ProjectType <> ptPom) then
+                Command := TSourcePackageCommand.CreateForModule(
+                  Args.ProfileIds, Registry, Args.SelectedModule)
+              else
+                Command := TAggregatedSourcePackageCommand.Create(Config, Args.ProfileIds, Registry, Args.SelectedModule);
+            end;
 
             bgInstall:
               Command := TReactorCommand.Create(Config, Args.ProfileIds, Registry, 'install', Args.SelectedModule);

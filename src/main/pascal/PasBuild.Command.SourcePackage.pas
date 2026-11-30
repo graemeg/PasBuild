@@ -19,22 +19,38 @@ uses
   PasBuild.Utils;
 
 type
+  { Raised when source-package cannot select the requested module }
+  ESourcePackageError = class(Exception);
+
   { SourcePackage command - creates source archive }
   TSourcePackageCommand = class(TBuildCommand)
   private
     FModuleRegistry: TModuleRegistry; // borrowed; nil for standalone projects
+    FProjectRoot: string;
     function GetArchiveFileName: string;
     function FindFileWithVariants(const ABaseName: string): string;
+    function FindProjectFile(const ABaseName: string): string;
     function IsPathSafe(const APath: string): Boolean;
     procedure AddDirectoryToZip(AZip: TZipBuilder; const ASourceDir, AArchivePrefix: string);
     function CreateSourceArchive(const AArchiveName: string): Int;
   protected
     function GetName: string; override;
   public
+    { Package one module of a multi-module project on its own: the
+      archive (in the module's target/) holds the module's sources and a
+      flattened project.xml, so that it builds without the rest of the
+      project, as a published module must.  The current directory must be
+      the project root; it changes to the module's directory. }
+    constructor CreateForModule(AProfileIds: TStringList;
+      ARegistry: TModuleRegistry; const AModuleName: string);
     function Execute: Int; override;
     { When set, the project is a module of this registry and the archived
       project.xml is flattened so the archive builds on its own }
     property ModuleRegistry: TModuleRegistry read FModuleRegistry write FModuleRegistry;
+    { The multi-module project's root directory, for a module: a LICENSE,
+      COPYING or NOTICE the module lacks is taken from the nearest
+      directory above it, up to this one.  Empty for a standalone project. }
+    property ProjectRoot: string read FProjectRoot write FProjectRoot;
   end;
 
 implementation
@@ -43,6 +59,29 @@ uses
   PasBuild.ProjectFlattener;
 
 { TSourcePackageCommand }
+
+constructor TSourcePackageCommand.CreateForModule(AProfileIds: TStringList;
+  ARegistry: TModuleRegistry; const AModuleName: string);
+var
+  Module: TModuleInfo;
+begin
+  Module := ARegistry.FindModuleByName(AModuleName);
+  if not Assigned(Module) then
+    raise ESourcePackageError.CreateFmt('Module not found: %s', [AModuleName]);
+  if Module.Config.BuildConfig.ProjectType = ptPom then
+    raise ESourcePackageError.CreateFmt(
+      'Module "%s" is an aggregator; package its modules one by one.', [AModuleName]);
+
+  // Relative paths (target/, src/) resolve against the module directory
+  FProjectRoot := GetCurrentDir();
+  if not SetCurrentDir(Module.Path) then
+    raise ESourcePackageError.CreateFmt(
+      'Cannot change to module directory: %s', [Module.Path]);
+  TUtils.LogInfo('Packaging module ' + AModuleName + ' from ' + Module.Path);
+
+  inherited Create(Module.Config, AProfileIds);
+  FModuleRegistry := ARegistry;
+end;
 
 function TSourcePackageCommand.GetName: string;
 begin
@@ -85,6 +124,28 @@ begin
       Result := FileName;
       Exit;
     end;
+  end;
+end;
+
+function TSourcePackageCommand.FindProjectFile(const ABaseName: string): string;
+var
+  Root, Dir, Parent: string;
+begin
+  Result := FindFileWithVariants(ABaseName);
+  if (Result <> '') or (FProjectRoot = '') then
+    Exit;
+  // A module: look in the directories above it, up to the project root
+  Root := ExcludeTrailingPathDelimiter(FProjectRoot);
+  Dir := ExcludeTrailingPathDelimiter(GetCurrentDir());
+  while Pos(IncludeTrailingPathDelimiter(Root), Dir) = 0 do
+  begin
+    Parent := ExcludeTrailingPathDelimiter(ExtractFileDir(Dir));
+    if Parent = Dir then
+      Exit;
+    Dir := Parent;
+    Result := FindFileWithVariants(IncludeTrailingPathDelimiter(Dir) + ABaseName);
+    if Result <> '' then
+      Exit;
   end;
 end;
 
@@ -150,7 +211,7 @@ end;
 function TSourcePackageCommand.CreateSourceArchive(const AArchiveName: string): Int;
 var
   Zip: TZipBuilder;
-  LicenseFile, ReadmeFile, BootstrapFile, InstallFile: string;
+  LicenseFile, NoticeFile, ReadmeFile, BootstrapFile, InstallFile: string;
   IncludeDir: string;
   ArchivePrefix: string;
   ProjectXml: TStringList;
@@ -208,10 +269,11 @@ begin
     else
       TUtils.LogWarning('project.xml not found');
 
-    // 3. LICENSE file variants
-    LicenseFile := FindFileWithVariants('LICENSE');
+    // 3. LICENSE file variants (a module without one carries its
+    // project's), and the NOTICE that some licences require with it
+    LicenseFile := FindProjectFile('LICENSE');
     if LicenseFile = '' then
-      LicenseFile := FindFileWithVariants('COPYING');
+      LicenseFile := FindProjectFile('COPYING');
 
     if LicenseFile <> '' then
     begin
@@ -220,6 +282,13 @@ begin
     end
     else
       TUtils.LogInfo('LICENSE/COPYING file not found, skipping');
+
+    NoticeFile := FindProjectFile('NOTICE');
+    if NoticeFile <> '' then
+    begin
+      TUtils.LogInfo('Adding to archive: ' + NoticeFile);
+      Zip.Add(NoticeFile, ArchivePrefix + ExtractFileName(NoticeFile));
+    end;
 
     // 4. README file variants
     ReadmeFile := FindFileWithVariants('README');

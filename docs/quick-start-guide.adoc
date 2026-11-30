@@ -711,7 +711,7 @@ my-framework/                      # Root aggregator (packaging=pom)
         └── project.xml
 ----
 
-Nested aggregators can be nested to arbitrary depth. Module discovery recursively walks the aggregator tree and produces a single flat module list for the reactor. Version inheritance flows through the full aggregator chain: root → sub-aggregator → leaf module.
+Nested aggregators can be nested to arbitrary depth. Module discovery recursively walks the aggregator tree and produces a single flat module list for the reactor. Version inheritance flows through the full aggregator chain: root → sub-aggregator → leaf module.  So do `<author>`, `<license>` and `<repoUrl>`: a module that does not state its own takes its aggregator's.
 
 **Basic usage:**
 
@@ -1546,9 +1546,22 @@ A ZIP archive at `target/<name>-<version>-src.zip` containing source code and do
 * `src/` directory (all source code)
 * `project.xml`
 * `LICENSE*` files (also checks `COPYING*`)
+* `NOTICE*` files (Apache-2.0, for one, requires the `NOTICE` to travel with
+  the licence)
 * `README*` files
 * `BOOTSTRAP*` files
 * `INSTALL*` files
+
+**One module of a multi-module project** (`pasbuild source-package -m
+<module>`, in the aggregator): the archive is
+`<module>/target/<name>-<version>-src.zip` and holds that module alone, as
+`publish -m` makes it: its sources and a flattened `project.xml`, with the
+inherited `<version>`, `<author>`, `<license>`, `<repoUrl>` and `<compilers>`
+filled in and `<moduleDependencies>` replaced by package dependencies, so it
+builds without the rest of the project.  A module without a `LICENSE`,
+`COPYING` or `NOTICE` of its own gets the one in the nearest directory above
+it, up to the project root.  Without `-m`, the archive holds the whole
+multi-module project.
 
 **Optional includes (via configuration):**
 
@@ -1777,8 +1790,11 @@ pasbuild publish --archive-url <url> [--registry <id>] [--sha256 <hex>] [--dry-r
 **Prerequisites:**
 
 * The project is a library (`<projectType>library</projectType>`).
-* `<name>`, `<version>`, `<author>` and `<license>` are set. `<description>`,
-  `<repoUrl>` and `<keywords>` are optional and are copied into the registry listing.
+* `<name>`, `<version>`, `<author>` and `<license>` are set; `publish` refuses a
+  project without `<author>` or `<license>` rather than publish the `Unknown` and
+  `Proprietary` defaults. A module inherits all four from its aggregator.
+  `<description>`, `<repoUrl>` and `<keywords>` are optional and are copied into the
+  registry listing (a module inherits `<repoUrl>`).
 * The library compiles with its default configuration (no profile), since consumers
   build it that way.
 * `<compilers>` lists the compilers it supports (see <<_supported_compilers,Supported Compilers>>);
@@ -1793,12 +1809,12 @@ pasbuild publish --archive-url <url> [--registry <id>] [--sha256 <hex>] [--dry-r
 . Run `pasbuild publish --archive-url <url-of-uploaded-zip>` to submit (add
   `--dry-run` first to review the final manifests).
 
-Use the archive produced by `publish` itself. For a module, it contains a flattened
-`project.xml` with the inherited `<version>` filled in and `<moduleDependencies>`
-replaced by package dependencies, so it builds without the aggregator. (The archive
-from `pasbuild source-package -m <module>` run in the aggregator keeps the
-multi-module layout and is not suitable for publishing.) Unchanged sources always
-produce a byte-identical archive.
+Use the archive produced by `publish` itself, or by `pasbuild source-package -m
+<module>`, which is the same. For a module, it contains a flattened `project.xml`
+with the inherited `<version>`, `<author>`, `<license>` and `<repoUrl>` filled in and
+`<moduleDependencies>` replaced by package dependencies, so it builds without the
+aggregator, and the project's `LICENSE` and `NOTICE` when the module has none of its
+own. Unchanged sources always produce a byte-identical archive.
 
 PasBuild downloads the archive from `--archive-url` and records the SHA-256 of those
 exact bytes, so the manifest always matches what consumers will download. If the host

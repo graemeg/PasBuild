@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>own-lib</name>
+  <author>Module Author</author>
+  <license>BSD-3-Clause</license>
+  <repoUrl>https://example.org/own</repoUrl>
+
+  <build>
+    <packaging>library</packaging>
+  </build>
+</project>

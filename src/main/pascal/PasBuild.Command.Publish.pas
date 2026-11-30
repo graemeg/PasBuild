@@ -31,6 +31,7 @@ type
     FDryRun: Boolean;
     FSha256Override: string;
     FModuleRegistry: TModuleRegistry; // borrowed; nil for single-module
+    FProjectRoot: string;             // the aggregator's directory, for a module
     function GetSourceArchivePath: string;
     function GetRegistryUrlForPublish: string;
     function WriteManifestFile(const ADir, AFileName, AContent: string): string;
@@ -131,6 +132,7 @@ begin
   // The source-package dependency and every relative path (target/,
   // target/publish/) resolve against the current directory; without this
   // the aggregator's tree would be archived under the module's name
+  FProjectRoot := GetCurrentDir();
   if not SetCurrentDir(Module.Path) then
     raise EPublishError.CreateFmt(
       'Cannot change to module directory: %s', [Module.Path]);
@@ -162,8 +164,10 @@ begin
       if Errors.Count = 0 then
       begin
         SourcePackage := TSourcePackageCommand.Create(Config, ProfileIds);
-        // A module's archive must build without its aggregator
+        // A module's archive must build without its aggregator, and
+        // carry the project's licence when it has none of its own
         SourcePackage.ModuleRegistry := FModuleRegistry;
+        SourcePackage.ProjectRoot := FProjectRoot;
         Result.Add(SourcePackage);
       end;
     finally
@@ -196,11 +200,15 @@ begin
   if AConfig.Version = '' then
     Result.Add('Project version is required for publishing.');
 
-  if AConfig.Author = '' then
-    Result.Add('Project author is required for publishing.');
+  // The Unknown/Proprietary defaults stand in for an absent <author> or
+  // <license>; they must not reach a registry
+  if (AConfig.Author = '') or not AConfig.AuthorDeclared then
+    Result.Add('Project author is required for publishing: set <author> in ' +
+      'project.xml (a module inherits its aggregator''s).');
 
-  if AConfig.License = '' then
-    Result.Add('Project license is required for publishing.');
+  if (AConfig.License = '') or not AConfig.LicenseDeclared then
+    Result.Add('Project license is required for publishing: set <license> in ' +
+      'project.xml (a module inherits its aggregator''s).');
 end;
 
 static function TPublishCommand.IsSnapshotVersion(const AVersion: string): Boolean;

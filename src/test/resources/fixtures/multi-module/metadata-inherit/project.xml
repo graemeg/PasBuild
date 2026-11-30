@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project>
+  <name>TestAggregatorMetadataInherit</name>
+  <version>2.0.0</version>
+  <author>Aggregator Author</author>
+  <license>MIT</license>
+  <repoUrl>https://example.org/agg</repoUrl>
+
+  <build>
+    <packaging>pom</packaging>
+  </build>
+
+  <modules>
+    <module>child-lib</module>
+    <module>own-lib</module>
+  </modules>
+</project>

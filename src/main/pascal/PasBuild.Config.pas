@@ -406,8 +406,12 @@ begin
       'If this is a child module, run pasbuild from the project root directory instead');
 
   // Optional metadata (defaults already set in TProjectConfig.Create)
-  Config.Author := GetNodeText(RootNode, 'author', 'Unknown');
-  Config.License := GetNodeText(RootNode, 'license', 'Proprietary');
+  // Set only when present, so that an absent one stays undeclared (and
+  // a module can inherit its aggregator's)
+  if RootNode.Find('author') <> nil then
+    Config.Author := GetNodeText(RootNode, 'author', 'Unknown');
+  if RootNode.Find('license') <> nil then
+    Config.License := GetNodeText(RootNode, 'license', 'Proprietary');
   Config.ProjectUrl := GetNodeText(RootNode, 'projectUrl');
   Config.RepoUrl := GetNodeText(RootNode, 'repoUrl');
   Config.Description := GetNodeText(RootNode, 'description');

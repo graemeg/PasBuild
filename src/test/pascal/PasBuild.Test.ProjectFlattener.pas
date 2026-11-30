@@ -40,6 +40,10 @@ type
       inherited version does }
     procedure TestInjectsInheritedCompilers;
     procedure TestKeepsExplicitVersion;
+    { An inherited <author>, <license> and <repoUrl> travel with the
+      archive too; explicit ones are not duplicated }
+    procedure TestInjectsInheritedAuthorLicenseAndRepoUrl;
+    procedure TestKeepsExplicitAuthorAndLicense;
     procedure TestTranslatesLibraryModuleDependency;
     procedure TestPreservesExternalDependencies;
     procedure TestDropsNonLibraryModuleDependency;
@@ -62,6 +66,15 @@ const
     '  <name>gui-pkg</name>' + LineEnding +
     '  <author>Someone</author>' + LineEnding +
     '  <license>BSD-3-Clause</license>' + LineEnding +
+    '  <build>' + LineEnding +
+    '    <projectType>library</projectType>' + LineEnding +
+    '  </build>' + LineEnding +
+    '</project>' + LineEnding;
+
+  MODULE_XML_BARE =
+    '<?xml version="1.0" encoding="UTF-8"?>' + LineEnding +
+    '<project>' + LineEnding +
+    '  <name>gui-pkg</name>' + LineEnding +
     '  <build>' + LineEnding +
     '    <projectType>library</projectType>' + LineEnding +
     '  </build>' + LineEnding +
@@ -199,6 +212,47 @@ begin
 
   AssertEquals('Exactly one <version> element', 1,
     (Length(Flat) - Length(ReplaceAll(Flat, '<version>', ''))) div Length('<version>'));
+end;
+
+procedure TTestProjectFlattener.TestInjectsInheritedAuthorLicenseAndRepoUrl;
+var
+  Module: TModuleInfo;
+  Loaded: TProjectConfig;
+begin
+  Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
+  // As module discovery leaves them after inheriting from the aggregator
+  Module.Config.Author := 'Aggregator Author';
+  Module.Config.License := 'MIT';
+  Module.Config.RepoUrl := 'https://example.org/agg';
+
+  Loaded := LoadFlattened(TProjectFlattener.FlattenProjectXml(
+    MODULE_XML_BARE, Module.Config, FRegistry));
+  try
+    AssertEquals('Inherited author written', 'Aggregator Author', Loaded.Author);
+    AssertEquals('Inherited license written', 'MIT', Loaded.License);
+    AssertEquals('Inherited repoUrl written', 'https://example.org/agg', Loaded.RepoUrl);
+    AssertTrue('Author declared in the archive', Loaded.AuthorDeclared);
+  finally
+    Loaded.Free();
+  end;
+end;
+
+procedure TTestProjectFlattener.TestKeepsExplicitAuthorAndLicense;
+var
+  Module: TModuleInfo;
+  Flat: string;
+begin
+  Module := AddModule('lib-gui', 'gui-pkg', '2.1.0', ptLibrary);
+  Module.Config.Author := 'Someone';
+  Module.Config.License := 'BSD-3-Clause';
+
+  Flat := TProjectFlattener.FlattenProjectXml(MODULE_XML_NO_VERSION,
+    Module.Config, FRegistry);
+
+  AssertEquals('Exactly one <author> element', 1,
+    (Length(Flat) - Length(ReplaceAll(Flat, '<author>', ''))) div Length('<author>'));
+  AssertEquals('Exactly one <license> element', 1,
+    (Length(Flat) - Length(ReplaceAll(Flat, '<license>', ''))) div Length('<license>'));
 end;
 
 procedure TTestProjectFlattener.TestTranslatesLibraryModuleDependency;

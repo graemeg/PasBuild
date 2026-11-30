@@ -148,6 +148,16 @@ begin
         'Remove <version> from module to inherit from aggregator, or set it to "%s".',
         [ModuleConfig.Name, ModuleConfig.Version, AInheritedVersion, AInheritedVersion]);
 
+    { Metadata inheritance: a module that does not state its author,
+      license or repository takes its aggregator's, as it does the
+      version; published modules need them in their registry manifests }
+    if (not ModuleConfig.AuthorDeclared) and AAggregatorConfig.AuthorDeclared then
+      ModuleConfig.Author := AAggregatorConfig.Author;
+    if (not ModuleConfig.LicenseDeclared) and AAggregatorConfig.LicenseDeclared then
+      ModuleConfig.License := AAggregatorConfig.License;
+    if ModuleConfig.RepoUrl = '' then
+      ModuleConfig.RepoUrl := AAggregatorConfig.RepoUrl;
+
     { Profile inheritance: inherit parent profiles not already defined in child }
     InheritProfiles(AAggregatorConfig, ModuleConfig);
 

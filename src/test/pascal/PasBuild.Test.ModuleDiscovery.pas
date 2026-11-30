@@ -94,6 +94,18 @@ type
     procedure TestVersionMismatchRaisesError;
   end;
 
+  { A module that does not state <author>, <license> or <repoUrl> takes
+    them from its aggregator, as it does <version>; the registry manifests
+    of published modules need them. }
+  TTestMetadataInheritance = class(TTestCase)
+  private
+    function GetFixturePath(const AFileName: string): string;
+  published
+    procedure TestUndeclaredAuthorAndLicenseAreNotDeclared;
+    procedure TestAuthorLicenseAndRepoUrlInheritedFromAggregator;
+    procedure TestModuleKeepsItsOwnAuthorLicenseAndRepoUrl;
+  end;
+
   { Tests for profile inheritance in multi-module projects }
   TTestProfileInheritance = class(TTestCase)
   private
@@ -123,6 +135,9 @@ type
   end;
 
 implementation
+
+uses
+  PasBuild.Config;
 
 { TTestModuleInfo }
 
@@ -1233,6 +1248,77 @@ begin
     Registry.Free();
 end;
 
+{ TTestMetadataInheritance }
+
+function TTestMetadataInheritance.GetFixturePath(const AFileName: string): string;
+begin
+  Result := 'fixtures/multi-module/' + AFileName;
+end;
+
+procedure TTestMetadataInheritance.TestUndeclaredAuthorAndLicenseAreNotDeclared;
+var
+  Config: TProjectConfig;
+begin
+  Config := TConfigLoader.LoadProjectXML(
+    GetFixturePath('metadata-inherit/child-lib/project.xml'), True);
+  try
+    AssertEquals('Default author', 'Unknown', Config.Author);
+    AssertEquals('Default license', 'Proprietary', Config.License);
+    AssertFalse('Author not declared', Config.AuthorDeclared);
+    AssertFalse('License not declared', Config.LicenseDeclared);
+  finally
+    Config.Free();
+  end;
+  Config := TConfigLoader.LoadProjectXML(
+    GetFixturePath('metadata-inherit/own-lib/project.xml'), True);
+  try
+    AssertTrue('Author declared', Config.AuthorDeclared);
+    AssertTrue('License declared', Config.LicenseDeclared);
+  finally
+    Config.Free();
+  end;
+end;
+
+procedure TTestMetadataInheritance.TestAuthorLicenseAndRepoUrlInheritedFromAggregator;
+var
+  Registry: TModuleRegistry;
+  Module: TModuleInfo;
+begin
+  Registry := TModuleDiscoverer.DiscoverModules(
+    GetFixturePath('metadata-inherit/project.xml'));
+  try
+    Module := Registry.FindModuleByName('child-lib');
+    AssertTrue('child-lib discovered', Module <> nil);
+    AssertEquals('Author inherited', 'Aggregator Author', Module.Config.Author);
+    AssertEquals('License inherited', 'MIT', Module.Config.License);
+    AssertEquals('Repository URL inherited', 'https://example.org/agg',
+      Module.Config.RepoUrl);
+    AssertTrue('Inherited author counts as declared', Module.Config.AuthorDeclared);
+    AssertTrue('Inherited license counts as declared', Module.Config.LicenseDeclared);
+  finally
+    Registry.Free();
+  end;
+end;
+
+procedure TTestMetadataInheritance.TestModuleKeepsItsOwnAuthorLicenseAndRepoUrl;
+var
+  Registry: TModuleRegistry;
+  Module: TModuleInfo;
+begin
+  Registry := TModuleDiscoverer.DiscoverModules(
+    GetFixturePath('metadata-inherit/project.xml'));
+  try
+    Module := Registry.FindModuleByName('own-lib');
+    AssertTrue('own-lib discovered', Module <> nil);
+    AssertEquals('Own author kept', 'Module Author', Module.Config.Author);
+    AssertEquals('Own license kept', 'BSD-3-Clause', Module.Config.License);
+    AssertEquals('Own repository URL kept', 'https://example.org/own',
+      Module.Config.RepoUrl);
+  finally
+    Registry.Free();
+  end;
+end;
+
 { TTestProfileInheritance }
 
 function TTestProfileInheritance.GetFixturePath(const AFileName: string): string;
@@ -1586,6 +1672,7 @@ initialization
   RegisterTest(TTestArtifactResolution);
   RegisterTest(TTestReactorBuild);
   RegisterTest(TTestVersionInheritance);
+  RegisterTest(TTestMetadataInheritance);
   RegisterTest(TTestProfileInheritance);
   RegisterTest(TTestCLIModuleSelection);
   RegisterTest(TTestFilterBuildOrder);

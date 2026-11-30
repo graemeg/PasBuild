@@ -35,7 +35,7 @@ Primary scenarios for multi-module builds:
 
 * **Simplicity First**: Multi-module is opt-in, not mandatory
 * **No External Dependencies**: Module references only within project tree
-* **Version Inheritance**: Child modules inherit version from aggregator; `<version>` is optional in child modules
+* **Version Inheritance**: Child modules inherit version from aggregator; `<version>` is optional in child modules.  `<author>`, `<license>` and `<repoUrl>` are inherited the same way when a module does not state them
 * **Path-Based Linking**: Use Free Pascal's `-Fu` mechanism, not artifact repositories
 * **Fail Fast**: Invalid module references fail at parse time, not compile time
 * **Maven Compatibility**: Follow Maven multi-module patterns where applicable
