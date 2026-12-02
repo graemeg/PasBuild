@@ -62,7 +62,8 @@ type
     function GetDependencies: TBuildCommandList; override;
 
     { The variables the plugin runs with, as NAME=value lines: the project
-      directory and file, the active profiles, verbosity, and the module
+      directory and file, this PasBuild's absolute path
+      (PASBUILD_EXECUTABLE), the active profiles, verbosity, and the module
       selected with -m (PASBUILD_MODULE, its name, and PASBUILD_MODULE_DIR,
       its absolute folder; both empty when none was selected).  Raises when
       the selected module is not in the project.  The caller frees it. }
@@ -328,6 +329,9 @@ begin
   Result := TStringList.Create();
   Result.Add('PASBUILD_PROJECT_DIR=' + TUtils.CurrentDir());
   Result.Add('PASBUILD_PROJECT_FILE=project.xml');
+  // This PasBuild, so the plugin can run the same one (pasbuild resolve)
+  Result.Add('PASBUILD_EXECUTABLE=' +
+    TUtils.ResolveArgv0(ParamStr(0), GetEnvironmentVariable('PATH')));
   Result.Add('PASBUILD_PROFILES=' + ProfileStr);
   if Verbose then
     Result.Add('PASBUILD_VERBOSE=1')

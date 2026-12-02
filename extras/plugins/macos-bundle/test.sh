@@ -85,6 +85,7 @@ run_plugin() { # project-dir, module, module-dir
     PASBUILD_PROJECT_DIR="$1" PASBUILD_PROJECT_FILE=project.xml \
     PASBUILD_PROFILES="${PROFILES:-}" PASBUILD_VERBOSE=0 \
     PASBUILD_MODULE="$2" PASBUILD_MODULE_DIR="$3" \
+    PASBUILD_EXECUTABLE="${EXE:-}" \
     MACOS_BUNDLE_SIGN_IDENTITY="${SIGN:--}" MACOS_BUNDLE_DMG="${DMG:-}" \
     "$plugin" "$1"
   ) > "$work/out" 2>&1
@@ -214,6 +215,21 @@ proj="$STUB_DIR/hello"
 make_app "$proj" hello hello 1.0.0 root
 PROFILES=release run_plugin "$proj" "" ""
 check_equal "-p is passed on" release "$(cat "$STUB_DIR/profiles-seen" 2>/dev/null)"
+
+new_case "the PasBuild that ran the plugin answers resolve"
+proj="$STUB_DIR/hello"
+make_app "$proj" hello hello 1.0.0 root
+mkdir -p "$work/other"
+mv "$work/bin/pasbuild" "$work/other/pasbuild-dev"     # pasbuild on PATH is now broken
+printf '#!/bin/sh\nexit 9\n' > "$work/bin/pasbuild"
+chmod +x "$work/bin/pasbuild"
+if EXE="$work/other/pasbuild-dev" run_plugin "$proj" "" ""; then
+  pass "PASBUILD_EXECUTABLE is used, not pasbuild on PATH"
+else
+  fail "PASBUILD_EXECUTABLE is used, not pasbuild on PATH"
+fi
+mv "$work/other/pasbuild-dev" "$work/bin/pasbuild"
+unset EXE   # an assignment before a function call outlives it in sh
 
 # ---- Disk image -------------------------------------------------------------
 

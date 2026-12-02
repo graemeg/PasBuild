@@ -84,7 +84,7 @@ The plugin is configured through environment variables:
 
 | `MACOS_BUNDLE_SIGN_IDENTITY` | the `codesign` identity; `-` (the default) signs ad hoc, `none` leaves the bundle unsigned
 | `MACOS_BUNDLE_DMG=1` | also writes `target/<CFBundleName>-<version>.dmg`, holding the bundle and an `Applications` link
-| `PASBUILD` | the `pasbuild` asked for the build configuration (default: `pasbuild` on `PATH`)
+| `PASBUILD` | the `pasbuild` asked for the build configuration (default: the PasBuild that runs the plugin, from `PASBUILD_EXECUTABLE`, so `pasbuild-dev macos-bundle` asks `pasbuild-dev`; else `pasbuild` on `PATH`)
 |===
 
 [source,sh]
@@ -96,7 +96,7 @@ MACOS_BUNDLE_DMG=1 pasbuild macos-bundle -m my-app -p release
 
 macOS, with `plutil`, `codesign` and `hdiutil` (all part of the system). `otool`, from the
 Xcode command line tools, is used when present. The plugin needs a PasBuild that passes
-`PASBUILD_MODULE` to plugins (1.12.0) for `-m` to select a module.
+`PASBUILD_MODULE` and `PASBUILD_EXECUTABLE` to plugins (1.12.0) for `-m` to select a module.
 
 == Installation
 

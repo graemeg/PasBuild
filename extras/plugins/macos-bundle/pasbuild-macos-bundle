@@ -25,7 +25,8 @@
 #                               'none' leaves the bundle unsigned
 #   MACOS_BUNDLE_DMG=1          also write target/<CFBundleName>-<version>.dmg
 #   PASBUILD                    the pasbuild to ask for the build configuration
-#                               (default: pasbuild on PATH)
+#                               (default: the PasBuild that runs the plugin,
+#                               PASBUILD_EXECUTABLE; else pasbuild on PATH)
 
 set -eu
 
@@ -43,7 +44,7 @@ die() { echo "[macos-bundle] ERROR: $*" >&2; exit 1; }
 
 PROJ="${PASBUILD_PROJECT_DIR:-${1:-}}"
 [ -n "$PROJ" ] || die "project directory not set (run as: pasbuild macos-bundle)"
-PASBUILD_BIN="${PASBUILD:-pasbuild}"
+PASBUILD_BIN="${PASBUILD:-${PASBUILD_EXECUTABLE:-pasbuild}}"
 SIGN_IDENTITY="${MACOS_BUNDLE_SIGN_IDENTITY:--}"
 
 work=$(mktemp -d)

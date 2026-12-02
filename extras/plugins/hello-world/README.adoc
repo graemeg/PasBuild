@@ -53,6 +53,8 @@ When invoked normally, the plugin receives:
 * Environment variables:
 ** `PASBUILD_PROJECT_DIR` — absolute path to project root
 ** `PASBUILD_PROJECT_FILE` — project file name (typically `project.xml`)
+** `PASBUILD_EXECUTABLE` — absolute path of the PasBuild running the plugin; run this one, rather
+   than `pasbuild` from `PATH`, for `pasbuild resolve`, so the plugin asks the same version
 ** `PASBUILD_PROFILES` — comma-separated active profile IDs (may be empty)
 ** `PASBUILD_VERBOSE` — `1` or `0`
 ** `PASBUILD_MODULE` — the module selected with `-m`, by its name (empty when none was selected)
@@ -74,7 +76,7 @@ environment variable:
 
 [source,sh]
 ----
-pasbuild resolve -p "$PASBUILD_PROFILES"
+"${PASBUILD_EXECUTABLE:-pasbuild}" resolve -p "$PASBUILD_PROFILES"
 ----
 
 ==== Working with Unit Paths

@@ -70,6 +70,7 @@ type
     procedure TestEnvironmentResolvesModuleByDirName;
     procedure TestEnvironmentRejectsUnknownModule;
     procedure TestDependenciesCarrySelectedModule;
+    procedure TestEnvironmentNamesPasBuildExecutable;
   end;
 
 implementation
@@ -79,6 +80,7 @@ uses
   {$IFDEF UNIX}
   IO.Files,
   {$ENDIF}
+  PasBuild.Utils,
   PasBuild.Command,
   PasBuild.Command.Compile,
   PasBuild.Command.Reactor;
@@ -588,6 +590,30 @@ begin
     end;
   finally
     Registry.Free();
+  end;
+end;
+
+procedure TTestPluginCommand.TestEnvironmentNamesPasBuildExecutable;
+var
+  Cmd: TPluginCommand;
+  Env: TStringList;
+  Expected: string;
+begin
+  // The running program (here the test runner), by its absolute path, so a
+  // plugin can ask the same PasBuild that ran it for the build configuration
+  Expected := TUtils.ResolveArgv0(ParamStr(0), GetEnvironmentVariable('PATH'));
+  Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello', bgUnknown);
+  try
+    Env := Cmd.BuildEnvironment();
+    try
+      AssertEquals('the running program is absolute', ExpandFileName(Expected), Expected);
+      AssertTrue('PASBUILD_EXECUTABLE is the running program',
+        Env.IndexOf('PASBUILD_EXECUTABLE=' + Expected) >= 0);
+    finally
+      Env.Free();
+    end;
+  finally
+    Cmd.Free();
   end;
 end;
 
