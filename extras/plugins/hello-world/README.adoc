@@ -5,7 +5,7 @@
 == Overview
 
 This directory contains an example PasBuild plugin demonstrating the external plugin contract.
-Two implementations are provided — a shell script and a Pascal program — to show that plugins
+Two implementations are provided — a shell script and a Blaise program — to show that plugins
 can be written in any language.
 
 == Plugin Contract
@@ -132,8 +132,14 @@ pasbuild hello
 
 == Building the Pascal Version
 
+`pasbuild-hello.pas` is written in Blaise, the compiler PasBuild itself is built with. The
+compiled binary takes the shell script's name, so build it in place of the script or
+elsewhere:
+
 [source,sh]
 ----
-fpc pasbuild-hello.pas
-cp pasbuild-hello ~/.pasbuild/plugins/
+blaise --source pasbuild-hello.pas --output /tmp/pasbuild-hello --unit-cache /tmp/units
+cp /tmp/pasbuild-hello ~/.pasbuild/plugins/
 ----
+
+Any language works the same way: a plugin is only an executable named `pasbuild-<name>`.
