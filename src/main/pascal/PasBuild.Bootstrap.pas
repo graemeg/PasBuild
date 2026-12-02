@@ -204,12 +204,13 @@ begin
       end;
     end;
 
-    // Scan each directory for .pas files
+    // Scan each directory for unit sources: .pas, and FPC's own .pp.
+    // A program (.lpr, or a .pas/.pp holding one) has no unit name.
     for Dir in Units do
     begin
       Names := TUtils.ListNames(Dir, False);
       for Name in Names do
-        if MatchGlob(Name, '*.pas') then
+        if EndsText('.pas', Name) or EndsText('.pp', Name) then
         begin
           DiscoveredUnit := ParseUnitName(IncludeTrailingPathDelimiter(Dir) + Name);
           if DiscoveredUnit <> '' then

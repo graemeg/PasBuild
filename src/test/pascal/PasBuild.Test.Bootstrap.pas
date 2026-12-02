@@ -13,7 +13,8 @@ unit PasBuild.Test.Bootstrap;
 interface
 
 uses
-  Classes, SysUtils, blaise.testing,
+  Classes, SysUtils, StrUtils, blaise.testing,
+  PasBuild.Types,
   PasBuild.Bootstrap;
 
 type
@@ -43,6 +44,21 @@ type
     procedure TestUnitWithLeadingSpaces;
     procedure TestUnitWithLeadingAndTrailingSpaces;
     procedure TestUnitWithTrailingSpacesMultiLine;
+  end;
+
+  { Test unit discovery for the generated bootstrap program: FPC's .pp
+    extension is a unit source just as .pas is }
+  TTestBootstrapDiscovery = class(TTestCase)
+  private
+    FTempDir: string;
+    procedure WriteUnit(const ARelativePath, AUnitName: string);
+    function GenerateFor(const ASourceDir: string): string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestDiscoversPPUnits;
+    procedure TestDiscoversPasAndPPUnitsTogether;
   end;
 
 implementation
@@ -358,7 +374,85 @@ begin
   AssertEquals('SpacesMultiLine', TBootstrapGenerator.ParseUnitName(FilePath));
 end;
 
+{ TTestBootstrapDiscovery }
+
+procedure TTestBootstrapDiscovery.SetUp;
+begin
+  FTempDir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-test-discovery-' + IntToStr(GetProcessID());
+  ForceDirectories(FTempDir);
+end;
+
+procedure TTestBootstrapDiscovery.TearDown;
+begin
+  RemoveDirTree(FTempDir);
+end;
+
+procedure TTestBootstrapDiscovery.WriteUnit(const ARelativePath, AUnitName: string);
+var
+  FilePath: string;
+begin
+  FilePath := IncludeTrailingPathDelimiter(FTempDir) + NativePath(ARelativePath);
+  ForceDirectories(ExtractFileDir(FilePath));
+  WriteFile(FilePath,
+    'unit ' + AUnitName + ';' + LineEnding +
+    'interface' + LineEnding +
+    'implementation' + LineEnding +
+    'end.' + LineEnding);
+end;
+
+{ The generated bootstrap program for a library whose sources are in
+  ASourceDir (relative to FTempDir); '' when generation fails. }
+function TTestBootstrapDiscovery.GenerateFor(const ASourceDir: string): string;
+var
+  Config: TProjectConfig;
+  OutputPath: string;
+  Defines: TStringList;
+begin
+  Result := '';
+  Config := TProjectConfig.Create();
+  Config.Name := 'discovery';
+  Config.BuildConfig.ProjectType := ptLibrary;
+  Config.BuildConfig.SourceDirectory := IncludeTrailingPathDelimiter(FTempDir) + ASourceDir;
+  OutputPath := IncludeTrailingPathDelimiter(FTempDir) + 'bootstrap_program.pas';
+  Defines := TStringList.Create();
+  if TBootstrapGenerator.GenerateBootstrapProgram(Config, OutputPath, Defines) then
+    Result := ReadFile(OutputPath);
+end;
+
+procedure TTestBootstrapDiscovery.TestDiscoversPPUnits;
+var
+  Program_: string;
+begin
+  // The layout from a library that uses only FPC's .pp extension
+  WriteUnit('src/alpha.pp', 'Alpha');
+  WriteUnit('src/sub/beta.pp', 'Beta');
+
+  Program_ := GenerateFor('src');
+
+  AssertTrue('a bootstrap program is generated', Program_ <> '');
+  AssertTrue('Alpha (.pp) is used', Pos('  Alpha', Program_) >= 0);
+  AssertTrue('Beta (.pp, subdirectory) is used', Pos('  Beta', Program_) >= 0);
+end;
+
+procedure TTestBootstrapDiscovery.TestDiscoversPasAndPPUnitsTogether;
+var
+  Program_: string;
+begin
+  WriteUnit('src/gamma.pas', 'Gamma');
+  WriteUnit('src/delta.pp', 'Delta');
+  // Neither a program nor an include file is a unit
+  WriteUnit('src/notes.txt', 'NotAUnit');
+  WriteUnit('src/shared.inc', 'NotAUnitEither');
+
+  Program_ := GenerateFor('src');
+
+  AssertTrue('Gamma (.pas) is used', Pos('  Gamma', Program_) >= 0);
+  AssertTrue('Delta (.pp) is used', Pos('  Delta', Program_) >= 0);
+  AssertTrue('a .txt file is not scanned', Pos('NotAUnit', Program_) < 0);
+end;
+
 initialization
   RegisterTest(TTestParseUnitName);
+  RegisterTest(TTestBootstrapDiscovery);
 
 end.
