@@ -672,7 +672,7 @@ begin
     Metadata.CompilerVersion := '3.2.2';
     Metadata.TargetCPU := 'x86_64';
     Metadata.TargetOS := 'linux';
-    Metadata.Timestamp := TUtils.LocalTimestamp();
+    Metadata.Timestamp := TUtils.BuildTimestamp();
     Metadata.Dependencies := DepArray;
     FRepo.WriteMetadata(AName, AVersion, FTargetId, Metadata);
   finally

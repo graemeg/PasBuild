@@ -182,6 +182,20 @@ begin
   end;
 
   // Load project configuration (skip for init goal)
+  // SOURCE_DATE_EPOCH fixes the build time (reproducible builds); a value
+  // that is not a number of seconds fails the build before any goal runs
+  if TUtils.SourceDateEpoch() <> '' then
+  begin
+    if not TUtils.IsValidSourceDateEpoch(TUtils.SourceDateEpoch()) then
+    begin
+      TUtils.LogError('SOURCE_DATE_EPOCH must be a whole number of seconds since 1970-01-01 UTC, not "'
+        + TUtils.SourceDateEpoch() + '"');
+      Result := 1;
+      Exit;
+    end;
+    TUtils.LogInfo('Build time from SOURCE_DATE_EPOCH: ' + TUtils.BuildTimestamp() + 'Z');
+  end;
+
   if Args.Goal = bgInit then
   begin
     // Init goal creates project.xml, so create empty config

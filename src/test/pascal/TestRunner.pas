@@ -32,6 +32,7 @@ uses
   PasBuild.Test.Plugin,
   PasBuild.Test.Bootstrap,
   PasBuild.Test.ProcessResources,
+  PasBuild.Test.SourceDateEpoch,
   PasBuild.Test.Command.SourcePackage,
   PasBuild.Test.FindProjectRoot,
   PasBuild.Test.Settings,

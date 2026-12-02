@@ -65,9 +65,9 @@ begin
   Result := ReplaceAll(Result, '${project.license}', Config.License);
 
   // Replace build-time variables (ISO-8601 format)
-  Result := ReplaceAll(Result, '${build.date}', TUtils.LocalDateStamp());
-  Result := ReplaceAll(Result, '${build.time}', TUtils.LocalTimeOfDay());
-  Result := ReplaceAll(Result, '${build.timestamp}', TUtils.LocalTimestamp());
+  Result := ReplaceAll(Result, '${build.date}', TUtils.BuildDateStamp());
+  Result := ReplaceAll(Result, '${build.time}', TUtils.BuildTimeOfDay());
+  Result := ReplaceAll(Result, '${build.timestamp}', TUtils.BuildTimestamp());
 end;
 
 function TProcessTestResourcesCommand.ProcessFile(const ASourceFile, ARelativePath: string): Boolean;

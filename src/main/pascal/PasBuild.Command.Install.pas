@@ -181,7 +181,7 @@ begin
       Metadata.CompilerVersion := TUtils.DetectCompilerVersion();
       Metadata.TargetCPU := TUtils.DetectTargetCPU();
       Metadata.TargetOS := TUtils.DetectTargetOS();
-      Metadata.Timestamp := TUtils.LocalTimestamp();
+      Metadata.Timestamp := TUtils.BuildTimestamp();
 
       ModNames := TStringList.Create();
       ModVersions := TStringList.Create();

@@ -44,6 +44,8 @@ type
     static var FFPCExecutable: string;
     static var FQuietMode: Boolean;
     static var FBackend: TCompilerBackend;
+    static var FSourceDateEpoch: string;
+    static var FSourceDateEpochSet: Boolean;
   public
     static property QuietMode: Boolean read FQuietMode write FQuietMode;
     { Compiler backend — set once at startup by PasBuild.pas via the factory. }
@@ -156,12 +158,31 @@ type
     { Platform utilities }
     static function GetPlatformExecutableSuffix(): string;
 
-    { The local date and time now: 'yyyy-mm-dd', 'hh:nn:ss',
-      'yyyy-mm-ddThh:nn:ss', the year; and the UTC time as
-      'yyyy-mm-ddThh:nn:ssZ'. }
-    static function LocalDateStamp(): string;
-    static function LocalTimeOfDay(): string;
-    static function LocalTimestamp(): string;
+    { SOURCE_DATE_EPOCH (https://reproducible-builds.org/docs/source-date-epoch/):
+      seconds since 1970-01-01T00:00:00Z.  When set, every time PasBuild
+      writes into build output is that time, in UTC, so rebuilding the same
+      sources gives the same output.  SourceDateEpoch is the environment
+      variable's value, '' when unset; SetSourceDateEpoch replaces it
+      (Blaise has no setenv, so the tests use it). }
+    static function SourceDateEpoch(): string;
+    static procedure SetSourceDateEpoch(const AValue: string);
+    { AValue is decimal digits only, in the range TInstant can hold. }
+    static function IsValidSourceDateEpoch(const AValue: string): Boolean;
+
+    { The build time: SOURCE_DATE_EPOCH in UTC when set, else the local
+      time now, as 'yyyy-mm-dd', 'hh:nn:ss' and 'yyyy-mm-ddThh:nn:ss'.
+      They raise EConvertError when SOURCE_DATE_EPOCH is not valid. }
+    static function BuildDateTime(): DateUtils.TDateTime;
+    static function BuildDateStamp(): string;
+    static function BuildTimeOfDay(): string;
+    static function BuildTimestamp(): string;
+
+    { The time a zip entry records for a file modified at AModifiedMillis
+      (Unix milliseconds): the local time, or, when SOURCE_DATE_EPOCH is
+      set, the earlier of the file's time and the epoch, in UTC. }
+    static function ZipEntryTime(AModifiedMillis: Int64): DateUtils.TDateTime;
+
+    { The local year now; and the UTC time now as 'yyyy-mm-ddThh:nn:ssZ'. }
     static function CurrentYear(): string;
     static function UtcTimestamp(): string;
 
@@ -201,8 +222,8 @@ type
     static function ListNames(const ADir: string; AFolders: Boolean): TStringList;
 
     { Add the file ADiskPath to AZip as AArchiveName ('/' separators), with
-      the file's own modification time, so unchanged sources give a
-      byte-identical archive. }
+      the file's own modification time (ZipEntryTime), so unchanged sources
+      give a byte-identical archive. }
     static procedure ZipAddFile(AZip: TZipWriter; const AArchiveName, ADiskPath: string);
   end;
 
@@ -861,19 +882,83 @@ begin
   {$ENDIF}
 end;
 
-static function TUtils.LocalDateStamp(): string;
+static function TUtils.SourceDateEpoch(): string;
 begin
-  Result := LocalNow(SystemOffset()).Date.ToString();
+  if not FSourceDateEpochSet then
+  begin
+    FSourceDateEpoch := GetEnvironmentVariable('SOURCE_DATE_EPOCH');
+    FSourceDateEpochSet := True;
+  end;
+  Result := FSourceDateEpoch;
 end;
 
-static function TUtils.LocalTimeOfDay(): string;
+static procedure TUtils.SetSourceDateEpoch(const AValue: string);
 begin
-  Result := LocalNow(SystemOffset()).Time.ToString();
+  FSourceDateEpoch := AValue;
+  FSourceDateEpochSet := True;
 end;
 
-static function TUtils.LocalTimestamp(): string;
+static function TUtils.IsValidSourceDateEpoch(const AValue: string): Boolean;
+const
+  { TInstant counts Int64 nanoseconds: up to 2262-04-11 }
+  MAX_SECONDS = 9223372035;
+var
+  I: Int;
 begin
-  Result := LocalNow(SystemOffset()).ToString();
+  // At most 10 digits keeps StrToInt64 clear of overflow
+  Result := (Length(AValue) > 0) and (Length(AValue) <= 10);
+  for I := 0 to Length(AValue) - 1 do
+    if (AValue[I] < Ord('0')) or (AValue[I] > Ord('9')) then
+      Result := False;
+  if Result then
+    Result := StrToInt64(AValue) <= MAX_SECONDS;
+end;
+
+{ The SOURCE_DATE_EPOCH instant; raises EConvertError for an invalid value. }
+function SourceDateEpochInstant(const AValue: string): TInstant;
+begin
+  if not TUtils.IsValidSourceDateEpoch(AValue) then
+    raise EConvertError.Create('SOURCE_DATE_EPOCH must be a whole number of seconds since 1970-01-01 UTC, not "' + AValue + '"');
+  Result := MakeInstantUnix(StrToInt64(AValue));
+end;
+
+static function TUtils.BuildDateTime(): DateUtils.TDateTime;
+begin
+  if SourceDateEpoch() = '' then
+    Result := LocalNow(SystemOffset())
+  else
+    Result := SourceDateEpochInstant(SourceDateEpoch()).ToUtcDateTime();
+end;
+
+static function TUtils.BuildDateStamp(): string;
+begin
+  Result := BuildDateTime().Date.ToString();
+end;
+
+static function TUtils.BuildTimeOfDay(): string;
+begin
+  Result := BuildDateTime().Time.ToString();
+end;
+
+static function TUtils.BuildTimestamp(): string;
+begin
+  Result := BuildDateTime().ToString();
+end;
+
+static function TUtils.ZipEntryTime(AModifiedMillis: Int64): DateUtils.TDateTime;
+var
+  Modified, Epoch: TInstant;
+begin
+  Modified := MakeInstantUnixMillis(AModifiedMillis);
+  if SourceDateEpoch() = '' then
+    Result := Modified.ToLocalDateTime(SystemOffset())
+  else
+  begin
+    Epoch := SourceDateEpochInstant(SourceDateEpoch());
+    if Modified.IsAfter(Epoch) then
+      Modified := Epoch;
+    Result := Modified.ToUtcDateTime();
+  end;
 end;
 
 static function TUtils.CurrentYear(): string;
@@ -1199,7 +1284,7 @@ end;
 
 static procedure TUtils.ZipAddFile(AZip: TZipWriter; const AArchiveName, ADiskPath: string);
 begin
-  AZip.ModifiedTime := MakeInstantUnixMillis(GetModifiedMillis(ADiskPath)).ToLocalDateTime(SystemOffset());
+  AZip.ModifiedTime := ZipEntryTime(GetModifiedMillis(ADiskPath));
   AZip.AddFile(ReplaceAll(AArchiveName, '\', '/'), ADiskPath);
 end;
 
