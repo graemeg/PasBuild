@@ -65,6 +65,11 @@ type
     procedure TestPluginCommandGetDependenciesAfterCompile;
     procedure TestPluginCommandGetDependenciesAfterCompileInPomProject;
     procedure TestPluginCommandGetDependenciesNone;
+    procedure TestEnvironmentWithoutModule;
+    procedure TestEnvironmentNamesSelectedModule;
+    procedure TestEnvironmentResolvesModuleByDirName;
+    procedure TestEnvironmentRejectsUnknownModule;
+    procedure TestDependenciesCarrySelectedModule;
   end;
 
 implementation
@@ -442,6 +447,147 @@ begin
     end;
   finally
     Cmd.Free();
+  end;
+end;
+
+{ A registry holding one module, 'facet-app', in the folder /work/proj/app }
+function CreateRegistryWithModule: TModuleRegistry;
+var
+  Module: TModuleInfo;
+begin
+  Result := TModuleRegistry.Create();
+  Module := TModuleInfo.Create();
+  Module.Name := 'facet-app';
+  Module.Path := '/work/proj/app';
+  Result.RegisterModule(Module);
+end;
+
+procedure TTestPluginCommand.TestEnvironmentWithoutModule;
+var
+  Cmd: TPluginCommand;
+  Env: TStringList;
+begin
+  Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello', bgUnknown);
+  try
+    Env := Cmd.BuildEnvironment();
+    try
+      AssertTrue('PASBUILD_MODULE is empty without -m', Env.IndexOf('PASBUILD_MODULE=') >= 0);
+      AssertTrue('PASBUILD_MODULE_DIR is empty without -m', Env.IndexOf('PASBUILD_MODULE_DIR=') >= 0);
+    finally
+      Env.Free();
+    end;
+  finally
+    Cmd.Free();
+  end;
+end;
+
+procedure TTestPluginCommand.TestEnvironmentNamesSelectedModule;
+var
+  Cmd: TPluginCommand;
+  Env: TStringList;
+  Registry: TModuleRegistry;
+begin
+  Registry := CreateRegistryWithModule();
+  try
+    Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello',
+      bgUnknown, Registry, 'facet-app');
+    try
+      Env := Cmd.BuildEnvironment();
+      try
+        AssertTrue('PASBUILD_MODULE names the module', Env.IndexOf('PASBUILD_MODULE=facet-app') >= 0);
+        AssertTrue('PASBUILD_MODULE_DIR is the module folder',
+          Env.IndexOf('PASBUILD_MODULE_DIR=/work/proj/app') >= 0);
+      finally
+        Env.Free();
+      end;
+    finally
+      Cmd.Free();
+    end;
+  finally
+    Registry.Free();
+  end;
+end;
+
+procedure TTestPluginCommand.TestEnvironmentResolvesModuleByDirName;
+var
+  Cmd: TPluginCommand;
+  Env: TStringList;
+  Registry: TModuleRegistry;
+begin
+  // -m accepts a module's folder name as well as its name
+  Registry := CreateRegistryWithModule();
+  try
+    Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello',
+      bgUnknown, Registry, 'app');
+    try
+      Env := Cmd.BuildEnvironment();
+      try
+        AssertTrue('PASBUILD_MODULE gives the module name, not the folder name',
+          Env.IndexOf('PASBUILD_MODULE=facet-app') >= 0);
+      finally
+        Env.Free();
+      end;
+    finally
+      Cmd.Free();
+    end;
+  finally
+    Registry.Free();
+  end;
+end;
+
+procedure TTestPluginCommand.TestEnvironmentRejectsUnknownModule;
+var
+  Cmd: TPluginCommand;
+  Env: TStringList;
+  Registry: TModuleRegistry;
+  Raised: Boolean;
+begin
+  Registry := CreateRegistryWithModule();
+  try
+    Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello',
+      bgUnknown, Registry, 'no-such-module');
+    try
+      Raised := False;
+      try
+        Env := Cmd.BuildEnvironment();
+        Env.Free();
+      except
+        Raised := True;
+      end;
+      AssertTrue('An unknown module is an error', Raised);
+    finally
+      Cmd.Free();
+    end;
+  finally
+    Registry.Free();
+  end;
+end;
+
+procedure TTestPluginCommand.TestDependenciesCarrySelectedModule;
+var
+  Cmd: TPluginCommand;
+  Deps: TBuildCommandList;
+  Registry: TModuleRegistry;
+begin
+  FConfig.BuildConfig.ProjectType := ptPom;
+  Registry := CreateRegistryWithModule();
+  try
+    Cmd := TPluginCommand.Create(FConfig, FProfileIds, '/usr/bin/pasbuild-hello', 'hello',
+      bgCompile, Registry, 'facet-app');
+    try
+      Deps := Cmd.GetDependencies();
+      try
+        AssertEquals('The reactor builds only the selected module', 'facet-app',
+          TReactorCommand(Deps[0]).SelectedModule);
+      finally
+        Deps[0].Free();
+        Deps.Free();
+      end;
+    finally
+      Cmd.Free();
+    end;
+  finally
+    Registry.Free();
   end;
 end;
 

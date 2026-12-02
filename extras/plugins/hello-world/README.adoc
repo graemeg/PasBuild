@@ -55,6 +55,13 @@ When invoked normally, the plugin receives:
 ** `PASBUILD_PROJECT_FILE` — project file name (typically `project.xml`)
 ** `PASBUILD_PROFILES` — comma-separated active profile IDs (may be empty)
 ** `PASBUILD_VERBOSE` — `1` or `0`
+** `PASBUILD_MODULE` — the module selected with `-m`, by its name (empty when none was selected)
+** `PASBUILD_MODULE_DIR` — the absolute path of that module's folder (empty when none was selected)
+
+In a multi-module project a plugin runs once, from the aggregator's directory. When `-m` selects
+a module, its phase dependency (`after:compile`, say) builds only that module and the modules it
+depends on, and `PASBUILD_MODULE` tells the plugin which module was meant. An unknown module
+fails the goal before the plugin runs.
 
 === Context Retrieval
 

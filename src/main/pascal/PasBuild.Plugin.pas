@@ -51,14 +51,24 @@ type
     FGoalName: string;
     FAfterGoal: TBuildGoal;
     FRegistry: TModuleRegistry;
+    FSelectedModule: string;
   protected
     function GetName: string; override;
   public
     constructor Create(AConfig: TProjectConfig; AProfileIds: TStringList;
       const AExecutablePath, AGoalName: string; AAfterGoal: TBuildGoal;
-      ARegistry: TModuleRegistry = nil);
+      ARegistry: TModuleRegistry = nil; const ASelectedModule: string = '');
     function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
+
+    { The variables the plugin runs with, as NAME=value lines: the project
+      directory and file, the active profiles, verbosity, and the module
+      selected with -m (PASBUILD_MODULE, its name, and PASBUILD_MODULE_DIR,
+      its absolute folder; both empty when none was selected).  Raises when
+      the selected module is not in the project.  The caller frees it. }
+    function BuildEnvironment: TStringList;
+
+    property SelectedModule: string read FSelectedModule;
   end;
 
 implementation
@@ -213,9 +223,10 @@ end;
 
 constructor TPluginCommand.Create(AConfig: TProjectConfig; AProfileIds: TStringList;
   const AExecutablePath, AGoalName: string; AAfterGoal: TBuildGoal;
-  ARegistry: TModuleRegistry = nil);
+  ARegistry: TModuleRegistry = nil; const ASelectedModule: string = '');
 begin
   inherited Create(AConfig, AProfileIds);
+  FSelectedModule := ASelectedModule;
   FExecutablePath := AExecutablePath;
   FGoalName := AGoalName;
   FAfterGoal := AAfterGoal;
@@ -237,7 +248,7 @@ begin
     case FAfterGoal of
       bgClean:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'clean')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'clean', FSelectedModule)
         else
           Dep := TCleanCommand.Create(Config, ProfileIds);
       bgProcessResources:
@@ -245,7 +256,7 @@ begin
           Config.BuildConfig.OutputDirectory);
       bgCompile:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'compile')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'compile', FSelectedModule)
         else
           Dep := TCompileCommand.Create(Config, ProfileIds);
       bgProcessTestResources:
@@ -253,27 +264,27 @@ begin
           Config.BuildConfig.OutputDirectory);
       bgTestCompile:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'test-compile')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'test-compile', FSelectedModule)
         else
           Dep := TTestCompileCommand.Create(Config, ProfileIds);
       bgTest:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'test')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'test', FSelectedModule)
         else
           Dep := TTestCommand.Create(Config, ProfileIds);
       bgPackage:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'package')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'package', FSelectedModule)
         else
           Dep := TPackageCommand.Create(Config, ProfileIds);
       bgSourcePackage:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'source-package')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'source-package', FSelectedModule)
         else
           Dep := TSourcePackageCommand.Create(Config, ProfileIds);
       bgInstall:
         if FRegistry <> nil then
-          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'install')
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'install', FSelectedModule)
         else
           Dep := TInstallCommand.Create(Config, ProfileIds);
     end;
@@ -285,16 +296,13 @@ begin
   end;
 end;
 
-function TPluginCommand.Execute: Int;
+function TPluginCommand.BuildEnvironment: TStringList;
 var
   ProfileStr: string;
-  Args: TList<string>;
-  Env: TStringList;
+  Module: TModuleInfo;
   I: Int;
 begin
-  TUtils.LogInfo('Executing plugin: ' + FGoalName);
-
-  // Build comma-separated profiles string
+  // Comma-separated profiles
   ProfileStr := '';
   for I := 0 to ProfileIds.Count - 1 do
   begin
@@ -303,20 +311,53 @@ begin
     ProfileStr := ProfileStr + ProfileIds[I];
   end;
 
+  // The module selected with -m, by its name or its folder's name
+  Module := nil;
+  if FSelectedModule <> '' then
+  begin
+    if FRegistry <> nil then
+    begin
+      Module := FRegistry.FindModuleByName(FSelectedModule);
+      if Module = nil then
+        Module := FRegistry.FindModuleByDirName(FSelectedModule);
+    end;
+    if Module = nil then
+      raise Exception.Create('Module not found: ' + FSelectedModule);
+  end;
+
+  Result := TStringList.Create();
+  Result.Add('PASBUILD_PROJECT_DIR=' + TUtils.CurrentDir());
+  Result.Add('PASBUILD_PROJECT_FILE=project.xml');
+  Result.Add('PASBUILD_PROFILES=' + ProfileStr);
+  if Verbose then
+    Result.Add('PASBUILD_VERBOSE=1')
+  else
+    Result.Add('PASBUILD_VERBOSE=0');
+  if Module <> nil then
+  begin
+    Result.Add('PASBUILD_MODULE=' + Module.Name);
+    Result.Add('PASBUILD_MODULE_DIR=' + ExcludeTrailingPathDelimiter(Module.Path));
+  end
+  else
+  begin
+    Result.Add('PASBUILD_MODULE=');
+    Result.Add('PASBUILD_MODULE_DIR=');
+  end;
+end;
+
+function TPluginCommand.Execute: Int;
+var
+  Args: TList<string>;
+  Env: TStringList;
+begin
+  TUtils.LogInfo('Executing plugin: ' + FGoalName);
+
   Args := TList<string>.Create();
   Args.Add(TUtils.CurrentDir());
 
-  // The inherited environment plus the plugin's variables
-  Env := TStringList.Create();
-  Env.Add('PASBUILD_PROJECT_DIR=' + TUtils.CurrentDir());
-  Env.Add('PASBUILD_PROJECT_FILE=project.xml');
-  Env.Add('PASBUILD_PROFILES=' + ProfileStr);
-  if Verbose then
-    Env.Add('PASBUILD_VERBOSE=1')
-  else
-    Env.Add('PASBUILD_VERBOSE=0');
-
   try
+    // The inherited environment plus the plugin's variables
+    Env := BuildEnvironment();
     // Stream plugin output to the console
     Result := TUtils.RunProcess(FExecutablePath, Args, '', Env,
       procedure(const AChunk: string)
