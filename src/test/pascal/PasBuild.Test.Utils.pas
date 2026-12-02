@@ -124,6 +124,14 @@ type
   { Package names and versions feed filesystem paths, registry URLs and
     subprocess arguments; the charset must exclude path separators,
     traversal sequences and shell metacharacters }
+  { The --license text names the copyright holder without an e-mail
+    address: a compiled-in address leaks into every distributed binary. }
+  TTestCLILicense = class(TTestCase)
+  published
+    procedure TestLicenseTextNamesCopyrightHolder;
+    procedure TestLicenseTextHasNoEmailAddress;
+  end;
+
   TTestPackageIdentifierValidation = class(TTestCase)
   published
     procedure TestValidNames;
@@ -1089,7 +1097,21 @@ begin
     TUtils.AppendToResolveStack('a:1.0.0', 'mylib:1.0.0'));
 end;
 
+procedure TTestCLILicense.TestLicenseTextNamesCopyrightHolder;
+begin
+  AssertTrue('Copyright line',
+    Pos('Copyright (c) 2025-2026 by Graeme Geldenhuys', TArgumentParser.LicenseText()) >= 0);
+  AssertTrue('BSD-3-Clause',
+    Pos('BSD 3-Clause License', TArgumentParser.LicenseText()) >= 0);
+end;
+
+procedure TTestCLILicense.TestLicenseTextHasNoEmailAddress;
+begin
+  AssertEquals('No e-mail address', -1, Pos('@', TArgumentParser.LicenseText()));
+end;
+
 initialization
+  RegisterTest(TTestCLILicense);
   RegisterTest(TTestQuotePath);
   RegisterTest(TTestFPCExecutable);
   RegisterTest(TTestCLIFPCExecutable);
