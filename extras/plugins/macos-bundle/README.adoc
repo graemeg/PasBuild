@@ -1,0 +1,116 @@
+= PasBuild Plugin: macos-bundle
+:author: Graeme Geldenhuys
+:toc:
+
+== Overview
+
+`pasbuild-macos-bundle` packages an application as a macOS `.app` bundle, with its icon,
+an `Info.plist`, optional resources and default arguments, signed ad hoc (or with a named
+identity), and optionally a `.dmg` disk image.
+
+It declares the phase `after:compile`, so `pasbuild macos-bundle` compiles the project first.
+
+== Convention
+
+An application module is bundled when it has a `src/main/macos/` folder, beside
+`src/main/pascal/` and `src/main/resources/`:
+
+[source]
+----
+app/
+├── project.xml
+└── src/main/
+    ├── pascal/
+    ├── resources/
+    └── macos/
+        ├── app.icns      # the icon (one, or name it with CFBundleIconFile)
+        ├── Info.plist    # optional: keys that win over the generated defaults
+        ├── arguments     # optional: arguments the app always starts with
+        └── Resources/    # optional: copied into Contents/Resources
+----
+
+Other files and folders in `src/main/macos/` (an icon's SVG source, a script that makes the
+`.icns`) are left out of the bundle.
+
+The bundle is written to the module's output folder as `target/<CFBundleName>.app`. A bundle
+made earlier is replaced.
+
+=== Which modules
+
+* `pasbuild macos-bundle -m <module>` bundles the selected module (by name or folder name).
+* `pasbuild macos-bundle` in a multi-module project bundles every application module that has
+  `src/main/macos/`; in a single-module project, the project itself.
+
+=== Info.plist
+
+The plugin generates these keys, unless the project's `Info.plist` sets them:
+
+[cols="1,2"]
+|===
+| Key | Default
+
+| `CFBundleName` | the executable name
+| `CFBundleIdentifier` | `pasbuild.<executable>`, with a warning: set your own
+| `CFBundleShortVersionString`, `CFBundleVersion` | the project version's leading numbers (`1.2.0-SNAPSHOT` gives `1.2.0`)
+| `CFBundleIconFile` | the one `.icns` in `src/main/macos/`
+| `LSMinimumSystemVersion` | the binary's minimum macOS (from `otool`, when installed)
+| `CFBundlePackageType` | `APPL`
+| `CFBundleInfoDictionaryVersion` | `6.0`
+| `NSHighResolutionCapable` | `true`
+|===
+
+`CFBundleExecutable` is always the project's executable.
+
+=== Default arguments
+
+Finder starts an application without arguments. When `src/main/macos/arguments` exists, each
+line that is neither empty nor a `#` comment is one argument, and `Contents/MacOS/<executable>`
+becomes a small script that starts the binary, `Contents/MacOS/<executable>-bin`, with those
+arguments followed by any it is given:
+
+[source]
+----
+# The launcher a user opens may change its data folder
+--allow-writes
+----
+
+== Options
+
+The plugin is configured through environment variables:
+
+[cols="1,2"]
+|===
+| Variable | Effect
+
+| `MACOS_BUNDLE_SIGN_IDENTITY` | the `codesign` identity; `-` (the default) signs ad hoc, `none` leaves the bundle unsigned
+| `MACOS_BUNDLE_DMG=1` | also writes `target/<CFBundleName>-<version>.dmg`, holding the bundle and an `Applications` link
+| `PASBUILD` | the `pasbuild` asked for the build configuration (default: `pasbuild` on `PATH`)
+|===
+
+[source,sh]
+----
+MACOS_BUNDLE_DMG=1 pasbuild macos-bundle -m my-app -p release
+----
+
+== Requirements
+
+macOS, with `plutil`, `codesign` and `hdiutil` (all part of the system). `otool`, from the
+Xcode command line tools, is used when present. The plugin needs a PasBuild that passes
+`PASBUILD_MODULE` to plugins (1.12.0) for `-m` to select a module.
+
+== Installation
+
+[source,sh]
+----
+cp extras/plugins/macos-bundle/pasbuild-macos-bundle ~/.pasbuild/plugins/
+----
+
+== Testing
+
+[source,sh]
+----
+extras/plugins/macos-bundle/test.sh
+----
+
+The tests run the plugin as PasBuild does, with a stub `pasbuild resolve`, so no compiler is
+needed.

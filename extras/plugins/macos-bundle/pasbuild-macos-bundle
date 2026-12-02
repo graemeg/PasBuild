@@ -1,0 +1,224 @@
+#!/bin/sh
+#
+# This file is part of PasBuild.
+#
+# Copyright (c) 2026 Graeme Geldenhuys
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# pasbuild-macos-bundle — Package an application as a macOS .app bundle.
+#
+# Phase: after:compile  (invoke as: pasbuild macos-bundle [-m <module>])
+#
+# Every application module with a src/main/macos/ folder is bundled, or only
+# the module selected with -m.  The folder holds:
+#
+#   *.icns       the icon (one, or name it with CFBundleIconFile)
+#   Info.plist   optional; its keys win over the generated defaults
+#   arguments    optional; arguments the app always starts with, one a line
+#   Resources/   optional; copied into Contents/Resources
+#
+# The bundle is written to the module's target/<CFBundleName>.app.
+#
+# Environment:
+#   MACOS_BUNDLE_SIGN_IDENTITY  codesign identity; '-' (default) signs ad hoc,
+#                               'none' leaves the bundle unsigned
+#   MACOS_BUNDLE_DMG=1          also write target/<CFBundleName>-<version>.dmg
+#   PASBUILD                    the pasbuild to ask for the build configuration
+#                               (default: pasbuild on PATH)
+
+set -eu
+
+case "${1:-}" in
+  --pasbuild-phase)
+    echo "after:compile"
+    exit 0
+    ;;
+esac
+
+log() { echo "[macos-bundle] $*"; }
+die() { echo "[macos-bundle] ERROR: $*" >&2; exit 1; }
+
+[ "$(uname -s)" = Darwin ] || die "an .app bundle can only be made on macOS"
+
+PROJ="${PASBUILD_PROJECT_DIR:-${1:-}}"
+[ -n "$PROJ" ] || die "project directory not set (run as: pasbuild macos-bundle)"
+PASBUILD_BIN="${PASBUILD:-pasbuild}"
+SIGN_IDENTITY="${MACOS_BUNDLE_SIGN_IDENTITY:--}"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# ---- Build configuration ----------------------------------------------------
+
+# Writes the resolved configuration of module $1 (the project when empty) to $2.
+resolve() {
+  if [ -n "$1" ]; then
+    (cd "$PROJ" && "$PASBUILD_BIN" resolve ${PASBUILD_PROFILES:+-p "$PASBUILD_PROFILES"} -m "$1") > "$2" \
+      || die "pasbuild resolve -m $1 failed"
+  else
+    (cd "$PROJ" && "$PASBUILD_BIN" resolve ${PASBUILD_PROFILES:+-p "$PASBUILD_PROFILES"}) > "$2" \
+      || die "pasbuild resolve failed"
+  fi
+}
+
+# Prints the value at key path $2 (e.g. project.version) of JSON or plist $1.
+value() {
+  plutil -extract "$2" raw -o - "$1" 2>/dev/null
+}
+
+# ---- Info.plist -------------------------------------------------------------
+
+# Sets key $2 of plist $1 to $4 (of plutil type $3) unless the plist has it.
+default_key() {
+  value "$1" "$2" > /dev/null || plutil -insert "$2" "-$3" "$4" "$1"
+}
+
+# The version macOS shows: the leading numbers of $1 (1.2.0-SNAPSHOT: 1.2.0).
+bundle_version() {
+  v=$(printf '%s' "$1" | sed 's/[-+].*//')
+  if printf '%s' "$v" | grep -Eq '^[0-9]+(\.[0-9]+)*$'; then echo "$v"; else echo 0; fi
+}
+
+# The minimum macOS version the binary $1 was linked for, if otool can say.
+minimum_macos() {
+  command -v otool > /dev/null 2>&1 || return 0
+  otool -l "$1" 2>/dev/null | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }'
+}
+
+# Quotes $1 for sh.
+shell_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# ---- Bundling ---------------------------------------------------------------
+
+# Bundles the module whose resolved configuration is in JSON file $1.
+bundle_module() {
+  name=$(value "$1" project.name)
+  type=$(value "$1" project.projectType)
+  dir=$(value "$1" project.projectDir)
+  exe_name=$(value "$1" project.executableName)
+  version=$(value "$1" project.version || echo 0)
+  exe_rel=$(value "$1" output.executable || echo "target/$exe_name")
+  out_rel=$(value "$1" output.directory || echo target)
+  macos="$dir/src/main/macos"
+
+  [ "$type" = application ] || die "$name is a $type project, not an application"
+  [ -d "$macos" ] || die "$name has no src/main/macos folder to make a bundle from"
+  case "$exe_rel" in /*) exe="$exe_rel" ;; *) exe="$dir/$exe_rel" ;; esac
+  case "$out_rel" in /*) out="$out_rel" ;; *) out="$dir/$out_rel" ;; esac
+  [ -x "$exe" ] || die "$name has no executable $exe: run pasbuild compile first"
+
+  # Info.plist: the project's keys, then the defaults it leaves out
+  plist="$work/Info.plist"
+  if [ -f "$macos/Info.plist" ]; then
+    plutil -convert xml1 -o "$plist" "$macos/Info.plist" || die "$macos/Info.plist is not a valid plist"
+  else
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict/>\n</plist>\n' > "$plist"
+  fi
+  plutil -remove CFBundleExecutable "$plist" > /dev/null 2>&1 || true
+  plutil -insert CFBundleExecutable -string "$exe_name" "$plist"
+
+  if ! value "$plist" CFBundleIdentifier > /dev/null; then
+    id="pasbuild.$(printf '%s' "$exe_name" | tr -c 'A-Za-z0-9.-' '-')"
+    log "WARNING: $name sets no CFBundleIdentifier in src/main/macos/Info.plist; using $id"
+    plutil -insert CFBundleIdentifier -string "$id" "$plist"
+  fi
+  short_version=$(bundle_version "$version")
+  default_key "$plist" CFBundleName string "$exe_name"
+  default_key "$plist" CFBundleShortVersionString string "$short_version"
+  default_key "$plist" CFBundleVersion string "$short_version"
+  default_key "$plist" CFBundlePackageType string APPL
+  default_key "$plist" CFBundleInfoDictionaryVersion string 6.0
+  default_key "$plist" NSHighResolutionCapable bool YES
+  min_os=$(minimum_macos "$exe")
+  [ -z "$min_os" ] || default_key "$plist" LSMinimumSystemVersion string "$min_os"
+
+  # The icon: the one .icns, unless Info.plist names it
+  icon_count=$(find "$macos" -maxdepth 1 -name '*.icns' | wc -l | tr -d ' ')
+  if ! value "$plist" CFBundleIconFile > /dev/null; then
+    if [ "$icon_count" -eq 1 ]; then
+      plutil -insert CFBundleIconFile -string "$(basename "$(find "$macos" -maxdepth 1 -name '*.icns')")" "$plist"
+    elif [ "$icon_count" -gt 1 ]; then
+      die "$name has several .icns files in src/main/macos: name one with CFBundleIconFile in Info.plist"
+    else
+      log "WARNING: $name has no .icns icon in src/main/macos"
+    fi
+  fi
+  plutil -lint "$plist" > /dev/null || die "the generated Info.plist is not valid"
+
+  bundle_name=$(value "$plist" CFBundleName)
+  app="$out/$bundle_name.app"
+  stage="$work/stage/$bundle_name.app"
+  log "Bundling $name as $app"
+
+  rm -rf "$work/stage"
+  mkdir -p "$stage/Contents/MacOS" "$stage/Contents/Resources"
+  cp "$plist" "$stage/Contents/Info.plist"
+  printf 'APPL????' > "$stage/Contents/PkgInfo"
+
+  # The executable, behind a wrapper when there are arguments to pass
+  if [ -f "$macos/arguments" ]; then
+    cp "$exe" "$stage/Contents/MacOS/$exe_name-bin"
+    args=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in ''|'#'*) continue ;; esac
+      args="$args $(shell_quote "$line")"
+    done < "$macos/arguments"
+    printf '#!/bin/sh\nexec "$(dirname "$0")/%s"%s "$@"\n' "$exe_name-bin" "$args" \
+      > "$stage/Contents/MacOS/$exe_name"
+    chmod 755 "$stage/Contents/MacOS/$exe_name"
+  else
+    cp "$exe" "$stage/Contents/MacOS/$exe_name"
+  fi
+
+  # Icons and resources; -L copies what a symbolic link points at
+  find "$macos" -maxdepth 1 -name '*.icns' -exec cp {} "$stage/Contents/Resources/" \;
+  if [ -d "$macos/Resources" ]; then
+    cp -RL "$macos/Resources/." "$stage/Contents/Resources/"
+  fi
+
+  if [ "$SIGN_IDENTITY" != none ]; then
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$stage" > /dev/null 2>&1 \
+      || die "codesign failed for $app (identity: $SIGN_IDENTITY)"
+  fi
+
+  mkdir -p "$out"
+  rm -rf "$app"
+  mv "$stage" "$app"
+
+  if [ "${MACOS_BUNDLE_DMG:-}" = 1 ]; then
+    dmg="$out/$bundle_name-$short_version.dmg"
+    rm -rf "$work/dmg"
+    mkdir -p "$work/dmg"
+    cp -R "$app" "$work/dmg/"
+    ln -s /Applications "$work/dmg/Applications"
+    rm -f "$dmg"
+    hdiutil create -quiet -volname "$bundle_name" -srcfolder "$work/dmg" -format UDZO "$dmg" \
+      || die "hdiutil could not make $dmg"
+    log "Disk image $dmg"
+  fi
+}
+
+# ---- Which modules ----------------------------------------------------------
+
+resolve "${PASBUILD_MODULE:-}" "$work/project.json"
+if [ -n "${PASBUILD_MODULE:-}" ] || [ "$(value "$work/project.json" project.projectType)" != pom ]; then
+  bundle_module "$work/project.json"
+  exit 0
+fi
+
+# An aggregator: every application module that has src/main/macos
+bundled=0
+i=0
+while module=$(value "$work/project.json" "modules.$i.name"); do
+  i=$((i + 1))
+  type=$(value "$work/project.json" "modules.$((i - 1)).projectType")
+  dir=$(value "$work/project.json" "modules.$((i - 1)).projectDir")
+  [ "$type" = application ] && [ -d "$dir/src/main/macos" ] || continue
+  resolve "$module" "$work/module.json"
+  bundle_module "$work/module.json"
+  bundled=$((bundled + 1))
+done
+[ "$bundled" -gt 0 ] || die "no application module has a src/main/macos folder to make a bundle from"
