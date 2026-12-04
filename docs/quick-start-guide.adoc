@@ -2377,6 +2377,12 @@ pasbuild publish                  # Submit library manifests to a package regist
 --version                         # Show version information
 ----
 
+A long option that takes a value also accepts it after `=`:
+`--profile=release` is the same as `--profile release`, and
+`--compiler=/opt/blaise/bin/blaise` the same as `--compiler /opt/blaise/bin/blaise`.
+Short options take their value as the next argument only (`-p release`).
+An option PasBuild does not recognise stops the run with an error.
+
 === Examples
 
 [source,shell]

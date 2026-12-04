@@ -54,6 +54,8 @@ type
   public
     static function GoalFromString(const AGoalStr: string): TBuildGoal;
     static function ParseArguments: TCommandLineArgs;
+    { ParseArguments over AArgs (the goal first) instead of the command line. }
+    static function ParseArgumentList(AArgs: TStringList): TCommandLineArgs;
     static procedure ShowHelp;
     static procedure ShowVersion;
     { The BSD-3-Clause licence text --license prints. }
@@ -114,10 +116,61 @@ begin
     AList.Add(Item);
 end;
 
+{ Splits a long option written '--name=value' at its first '='.  Short
+  options ('-p') and arguments without '=' come back whole, with AHasValue
+  False. }
+procedure SplitLongOption(const AArg: string; out AName, AValue: string;
+  out AHasValue: Boolean);
+var
+  P: Int;
+begin
+  AName := AArg;
+  AValue := '';
+  AHasValue := False;
+  if Copy(AArg, 0, 2) <> '--' then
+    Exit;
+  P := Pos('=', AArg);
+  if P < 0 then
+    Exit;
+  AName := Copy(AArg, 0, P);
+  AValue := Copy(AArg, P + 1, Length(AArg) - P - 1);
+  AHasValue := True;
+end;
+
 static function TArgumentParser.ParseArguments: TCommandLineArgs;
 var
+  Args: TStringList;
   I: Int;
-  Arg: string;
+begin
+  Args := TStringList.Create();
+  for I := 1 to ParamCount() do
+    Args.Add(ParamStr(I));
+  Result := ParseArgumentList(Args);
+end;
+
+{ The value of the option at AArgs[AIndex]: AInline when it was written
+  '--name=value', else the next argument (advancing AIndex).  False when
+  there is none, or it is empty. }
+function TakeOptionValue(AArgs: TStringList; var AIndex: Int;
+  const AInline: string; AHasInline: Boolean; out AValue: string): Boolean;
+begin
+  if AHasInline then
+    AValue := AInline
+  else if AIndex + 1 < AArgs.Count then
+  begin
+    Inc(AIndex);
+    AValue := AArgs[AIndex];
+  end
+  else
+    AValue := '';
+  Result := AValue <> '';
+end;
+
+static function TArgumentParser.ParseArgumentList(AArgs: TStringList): TCommandLineArgs;
+var
+  I: Int;
+  Arg, Name, InlineValue, Value: string;
+  HasInline: Boolean;
 begin
   // Initialize result
   Result.Goal := bgUnknown;
@@ -140,26 +193,28 @@ begin
   Result.Verbose := False;
   Result.ErrorMessage := '';
 
-  // Pre-pass: extract --compiler (or deprecated --fpc) from anywhere in args
-  I := 1;
-  while I <= ParamCount() do
+  // Pre-pass: extract --compiler (or deprecated --fpc) from anywhere in args,
+  // so the compiler is known even when help is all that runs
+  I := 0;
+  while I < AArgs.Count do
   begin
-    if ParamStr(I) = '--compiler' then
+    SplitLongOption(AArgs[I], Name, InlineValue, HasInline);
+    if Name = '--compiler' then
     begin
-      if I < ParamCount() then
-        Result.CompilerExecutable := ParamStr(I + 1);
+      if TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
+        Result.CompilerExecutable := Value;
       Break;
     end
-    else if (ParamStr(I) = '--fpc') and (Result.CompilerExecutable = '') then
+    else if (Name = '--fpc') and (Result.CompilerExecutable = '') then
     begin
-      if I < ParamCount() then
-        Result.CompilerExecutable := ParamStr(I + 1);
+      if TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
+        Result.CompilerExecutable := Value;
     end;
     Inc(I);
   end;
 
   // No arguments provided
-  if ParamCount() = 0 then
+  if AArgs.Count = 0 then
   begin
     Result.ErrorMessage := 'No goal specified';
     Result.ShowHelp := True;
@@ -167,7 +222,7 @@ begin
   end;
 
   // Handle flags that are not build goals
-  Arg := LowerCase(ParamStr(1));
+  Arg := LowerCase(AArgs[0]);
   if (Arg = '--help') or (Arg = '-h') then
   begin
     Result.ShowHelp := True;
@@ -185,141 +240,127 @@ begin
   end;
 
   // First parameter is the goal
-  Result.Goal := GoalFromString(ParamStr(1));
+  Result.Goal := GoalFromString(AArgs[0]);
 
   // If not a built-in goal, store the raw string for plugin resolution
   if Result.Goal = bgUnknown then
-    Result.GoalString := ParamStr(1);
+    Result.GoalString := AArgs[0];
 
-  // Parse remaining arguments
-  I := 2;
-  while I <= ParamCount() do
+  // Parse remaining arguments.  A long option that takes a value accepts it
+  // as the next argument or after '=' (--profile release, --profile=release).
+  I := 1;
+  while I < AArgs.Count do
   begin
-    Arg := ParamStr(I);
+    SplitLongOption(AArgs[I], Name, InlineValue, HasInline);
 
-    // Profile flag
-    if (Arg = '-p') or (Arg = '--profile') then
+    // Options that take a value
+    if (Name = '-p') or (Name = '--profile') then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a profile ID';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a profile ID';
         Exit;
       end;
       // Parse comma-separated profile IDs (e.g., -p debug,logging)
-      SetProfileIds(Result.ProfileIds, ParamStr(I));
+      SetProfileIds(Result.ProfileIds, Value);
     end
-    // Verbose flag
-    else if (Arg = '-v') or (Arg = '--verbose') then
+    // Project file
+    else if (Name = '-f') or (Name = '--file') then
     begin
-      Result.Verbose := True;
-    end
-    // Project file flag
-    else if (Arg = '-f') or (Arg = '--file') then
-    begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a file path';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a file path';
         Exit;
       end;
-      Result.ProjectFile := ParamStr(I);
+      Result.ProjectFile := Value;
     end
-    // Module selection flag (for multi-module builds)
-    else if (Arg = '-m') or (Arg = '--module') then
+    // Module selection (for multi-module builds)
+    else if (Name = '-m') or (Name = '--module') then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a module name';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a module name';
         Exit;
       end;
-      Result.SelectedModule := ParamStr(I);
-    end
-    // Force all modules flag (overrides activeByDefault=false)
-    else if (Arg = '--all') then
-    begin
-      Result.ForceAllModules := True;
-    end
-    // Disable incremental compilation (compiler-specific; ignored by FPC)
-    else if (Arg = '--no-incremental') then
-    begin
-      Result.NoIncremental := True;
-    end
-    // Disable remote dependency fetching
-    else if (Arg = '--offline') then
-    begin
-      Result.OfflineMode := True;
-    end
-    // Force re-download of remote dependencies
-    else if (Arg = '--force-fetch') then
-    begin
-      Result.ForceFetch := True;
+      Result.SelectedModule := Value;
     end
     // Source archive URL for publish goal
-    else if (Arg = '--archive-url') then
+    else if Name = '--archive-url' then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a URL';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a URL';
         Exit;
       end;
-      Result.ArchiveUrl := ParamStr(I);
+      Result.ArchiveUrl := Value;
     end
     // Target registry for publish goal
-    else if (Arg = '--registry') then
+    else if Name = '--registry' then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a registry id';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a registry id';
         Exit;
       end;
-      Result.RegistryId := ParamStr(I);
-    end
-    // Dry-run mode for publish goal
-    else if (Arg = '--dry-run') then
-    begin
-      Result.DryRun := True;
+      Result.RegistryId := Value;
     end
     // Explicit archive checksum for publish goal (skips download-and-hash)
-    else if (Arg = '--sha256') then
+    else if Name = '--sha256' then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a 64-character hex checksum';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a 64-character hex checksum';
         Exit;
       end;
-      Result.Sha256Override := ParamStr(I);
+      Result.Sha256Override := Value;
     end
-    // Compiler executable flag
-    else if (Arg = '--compiler') then
+    // Compiler executable
+    else if Name = '--compiler' then
     begin
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a path to a Pascal compiler executable';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a path to a Pascal compiler executable';
         Exit;
       end;
-      Result.CompilerExecutable := ParamStr(I);
+      Result.CompilerExecutable := Value;
     end
     // Deprecated alias
-    else if (Arg = '--fpc') then
+    else if Name = '--fpc' then
     begin
       TUtils.LogWarning('--fpc is deprecated; use --compiler instead');
-      Inc(I);
-      if I > ParamCount() then
+      if not TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
       begin
-        Result.ErrorMessage := 'Option ' + Arg + ' requires a path to the compiler executable';
+        Result.ErrorMessage := 'Option ' + Name + ' requires a path to the compiler executable';
         Exit;
       end;
-      Result.CompilerExecutable := ParamStr(I);
+      Result.CompilerExecutable := Value;
+    end
+    // Flags: a value after '=' is a mistake, not something to ignore
+    else if (Name = '-v') or (Name = '--verbose') or (Name = '--all') or
+      (Name = '--no-incremental') or (Name = '--offline') or
+      (Name = '--force-fetch') or (Name = '--dry-run') then
+    begin
+      if HasInline then
+      begin
+        Result.ErrorMessage := 'Option ' + Name + ' takes no value';
+        Exit;
+      end;
+      if (Name = '-v') or (Name = '--verbose') then
+        Result.Verbose := True
+      else if Name = '--all' then
+        Result.ForceAllModules := True  // overrides activeByDefault=false
+      else if Name = '--no-incremental' then
+        Result.NoIncremental := True  // compiler-specific; ignored by FPC
+      else if Name = '--offline' then
+        Result.OfflineMode := True
+      else if Name = '--force-fetch' then
+        Result.ForceFetch := True
+      else
+        Result.DryRun := True;
     end
     else
     begin
-      Result.ErrorMessage := 'Unknown option: ' + Arg;
+      Result.ErrorMessage := 'Unknown option: ' + Name;
       Exit;
     end;
 
@@ -383,6 +424,9 @@ begin
   WriteLn('  -h, --help                   Show this help message');
   WriteLn('  --version                    Show version information');
   WriteLn('  --license                    Show license information');
+  WriteLn();
+  WriteLn('A long option that takes a value also accepts it after "=":');
+  WriteLn('--profile=release is the same as --profile release.');
   WriteLn();
   WriteLn('Examples:');
   WriteLn('  pasbuild compile                      # Build with default settings');

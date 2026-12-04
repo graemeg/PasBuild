@@ -125,6 +125,16 @@ begin
     Exit;
   end;
 
+  // A bad option stops the run: parsing ended at it, so every option after
+  // it was never read either
+  if Args.ErrorMessage <> '' then
+  begin
+    TUtils.LogError(Args.ErrorMessage);
+    TUtils.LogError('Run "pasbuild --help" for the list of options');
+    Result := 1;
+    Exit;
+  end;
+
   // Handle version
   if Args.ShowVersion then
   begin
