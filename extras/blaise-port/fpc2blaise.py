@@ -388,9 +388,14 @@ def fixcalls(compiler, program, unitdirs, limit):
         # the reference starts at col (1-based); it ends with the last part of name
         last = name.split('.')[-1]
         start = col - 1
-        at = s.find(last, start)
-        if at < 0:
-            at = s.rfind(last, 0, start + len(last))
+        # whole words only: Parse must not match inside Parser
+        word = re.compile(r'\b' + re.escape(last) + r'\b')
+        m2 = word.search(s, start)
+        if m2:
+            at = m2.start()
+        else:
+            hits = [h.start() for h in word.finditer(s, 0, start + len(last))]
+            at = hits[-1] if hits else -1
         if at < 0 and line >= 2:
             # an expression continued from the line before
             prev = lines[line - 2]
