@@ -92,8 +92,18 @@ type
       program cannot be started. }
     static function RunProcess(const AExecutable: string; AArgs: TList<string>;
       const AWorkDir: string; AEnv: TStringList; AOnOutput: TOutputChunk): Int;
-    { The program and arguments that run ACommand through the shell. }
+    { The program and arguments that run ACommand.  On POSIX that is
+      /bin/sh -c ACommand.  On Windows the program is started directly with
+      ACommand split by SplitCommandLine: cmd.exe /c cannot be used, as
+      CreateProcess quoting escapes the double quotes inside ACommand, which
+      cmd.exe passes on as they are, so a quoted path with a space reached
+      the compiler as two broken arguments. }
     static procedure ShellCommand(const ACommand: string; out AExecutable: string; AArgs: TList<string>);
+    { ACommand split into its program and arguments, the inverse of building
+      it with QuotePath: whitespace separates arguments except inside double
+      quotes, and the quotes are removed.  Backslashes are ordinary
+      characters (they are Windows path separators). }
+    static function SplitCommandLine(const ACommand: string): TList<string>;
     { The last ACount non-blank lines of AText; caller frees the list. }
     static function TailLines(const AText: string; ACount: Int): TStringList;
     { Absolute path of the running pasbuild binary (safe against relative
@@ -401,15 +411,65 @@ begin
 end;
 
 static procedure TUtils.ShellCommand(const ACommand: string; out AExecutable: string; AArgs: TList<string>);
+{$IFDEF WINDOWS}
+var
+  Parts: TList<string>;
+  I: Int;
+{$ENDIF}
 begin
   {$IFDEF WINDOWS}
-  AExecutable := 'cmd.exe';
-  AArgs.Add('/c');
+  Parts := SplitCommandLine(ACommand);
+  AExecutable := '';
+  if Parts.Count > 0 then
+    AExecutable := Parts[0];
+  for I := 1 to Parts.Count - 1 do
+    AArgs.Add(Parts[I]);
   {$ELSE}
   AExecutable := '/bin/sh';
   AArgs.Add('-c');
-  {$ENDIF}
   AArgs.Add(ACommand);
+  {$ENDIF}
+end;
+
+static function TUtils.SplitCommandLine(const ACommand: string): TList<string>;
+var
+  I, SegStart: Int;
+  C: Byte;
+  Current: string;
+  InArg, InQuote: Boolean;
+begin
+  Result := TList<string>.Create();
+  Current := '';
+  InArg := False;
+  InQuote := False;
+  { Text from SegStart up to the current byte is not yet in Current.  The
+    delimiters are ASCII, so copying whole runs keeps UTF-8 intact. }
+  SegStart := 0;
+  for I := 0 to Length(ACommand) - 1 do
+  begin
+    C := ACommand[I];
+    if C = Ord('"') then
+    begin
+      Current := Current + Copy(ACommand, SegStart, I - SegStart);
+      SegStart := I + 1;
+      InQuote := not InQuote;
+      InArg := True;
+    end
+    else if ((C = Ord(' ')) or (C = 9)) and not InQuote then
+    begin
+      Current := Current + Copy(ACommand, SegStart, I - SegStart);
+      SegStart := I + 1;
+      if InArg then
+        Result.Add(Current);
+      Current := '';
+      InArg := False;
+    end
+    else
+      InArg := True;
+  end;
+  Current := Current + Copy(ACommand, SegStart, Length(ACommand) - SegStart);
+  if InArg then
+    Result.Add(Current);
 end;
 
 static function TUtils.RunProcess(const AExecutable: string; AArgs: TList<string>;

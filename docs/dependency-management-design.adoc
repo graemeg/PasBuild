@@ -567,7 +567,7 @@ Module dependencies (`<moduleDependencies>`) and external dependencies (`<depend
 
 === Path Quoting for Spaces
 
-Repository paths include the user's home directory, which may contain spaces (e.g., `C:\Users\John Smith\` on Windows). Since FPC commands are executed via shell (`/bin/sh -c` on Unix, `cmd.exe /c` on Windows), unquoted paths with spaces would cause the shell to split arguments incorrectly.
+Repository paths include the user's home directory, which may contain spaces (e.g., `C:\Users\John Smith\` on Windows). FPC commands are built as a single string: on Unix they run via `/bin/sh -c`, and on Windows PasBuild splits the string itself (`TUtils.SplitCommandLine`, the inverse of `QuotePath`) and starts the compiler directly, because `cmd.exe /c` receives the embedded quotes escaped. Either way, unquoted paths with spaces would be split into separate arguments.
 
 A `TUtils.QuotePath` utility method handles this by wrapping paths containing spaces in double quotes. This quoting is applied to all `-Fu`, `-Fi`, `-FE`, and `-FU` path arguments during compiler command construction, ensuring correct behavior regardless of the user's home directory path.
 

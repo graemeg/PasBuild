@@ -14,7 +14,7 @@ interface
 
 uses
   StrUtils,
-  Classes, SysUtils, IO.Files, blaise.testing,
+  Classes, SysUtils, Generics.Collections, IO.Files, blaise.testing,
   PasBuild.CLI,
   PasBuild.Utils,
   PasBuild.Compiler.Backend,
@@ -47,6 +47,21 @@ type
     procedure TestEmptyPath;
     procedure TestPathWithTrailingSeparator;
     procedure TestPathWithMultipleSpaces;
+  end;
+
+  { Test TUtils.SplitCommandLine and TUtils.ShellCommand: a command built
+    with QuotePath must reach the program with each quoted path as one
+    argument (issue: on Windows, a project in "C:\Pascal Packages" failed
+    with "Can't find unit" because cmd.exe received the quotes escaped). }
+  TTestSplitCommandLine = class(TTestCase)
+  published
+    procedure TestSplitsOnWhitespace;
+    procedure TestQuotedPathIsOneArgumentWithoutQuotes;
+    procedure TestRunsOfWhitespaceAreIgnored;
+    procedure TestEmptyCommandHasNoArguments;
+    procedure TestEmptyQuotesGiveEmptyArgument;
+    procedure TestInvertsQuotePath;
+    procedure TestShellCommandRunsProgramWithPathArgument;
   end;
 
   { Test TUtils compiler backend accessors }
@@ -311,6 +326,94 @@ begin
   AssertEquals('Path with multiple spaces should be quoted',
     '"/home/My User/My Projects/build output"',
     TUtils.QuotePath('/home/My User/My Projects/build output'));
+end;
+
+{ TTestSplitCommandLine }
+
+procedure TTestSplitCommandLine.TestSplitsOnWhitespace;
+var
+  Args: TList<string>;
+begin
+  Args := TUtils.SplitCommandLine('fpc -Mobjfpc -O1 main.pas');
+  AssertEquals('Count', 4, Args.Count);
+  AssertEquals('Program', 'fpc', Args[0]);
+  AssertEquals('Arg 1', '-Mobjfpc', Args[1]);
+  AssertEquals('Arg 2', '-O1', Args[2]);
+  AssertEquals('Arg 3', 'main.pas', Args[3]);
+end;
+
+procedure TTestSplitCommandLine.TestQuotedPathIsOneArgumentWithoutQuotes;
+var
+  Args: TList<string>;
+begin
+  Args := TUtils.SplitCommandLine(
+    'fpc -Fu"C:\Pascal Packages\fpGUI\framework\target\units" -Fitarget');
+  AssertEquals('Count', 3, Args.Count);
+  AssertEquals('Unit path is one argument, quotes removed',
+    '-FuC:\Pascal Packages\fpGUI\framework\target\units', Args[1]);
+  AssertEquals('Next argument', '-Fitarget', Args[2]);
+end;
+
+procedure TTestSplitCommandLine.TestRunsOfWhitespaceAreIgnored;
+var
+  Args: TList<string>;
+begin
+  Args := TUtils.SplitCommandLine('  fpc'#9' -O1   main.pas  ');
+  AssertEquals('Count', 3, Args.Count);
+  AssertEquals('Program', 'fpc', Args[0]);
+  AssertEquals('Arg 1', '-O1', Args[1]);
+  AssertEquals('Arg 2', 'main.pas', Args[2]);
+end;
+
+procedure TTestSplitCommandLine.TestEmptyCommandHasNoArguments;
+begin
+  AssertEquals('Empty', 0, TUtils.SplitCommandLine('').Count);
+  AssertEquals('Blank', 0, TUtils.SplitCommandLine('   ').Count);
+end;
+
+procedure TTestSplitCommandLine.TestEmptyQuotesGiveEmptyArgument;
+var
+  Args: TList<string>;
+begin
+  Args := TUtils.SplitCommandLine('prog "" x');
+  AssertEquals('Count', 3, Args.Count);
+  AssertEquals('Empty argument', '', Args[1]);
+  AssertEquals('Last', 'x', Args[2]);
+end;
+
+procedure TTestSplitCommandLine.TestInvertsQuotePath;
+var
+  Args: TList<string>;
+begin
+  Args := TUtils.SplitCommandLine('fpc -FE' + TUtils.QuotePath('C:\My Dir\out\')
+    + ' -Fu' + TUtils.QuotePath('/home/John Smith/units') + ' -Fu'
+    + TUtils.QuotePath('plain'));
+  AssertEquals('Count', 4, Args.Count);
+  AssertEquals('Trailing separator kept', '-FEC:\My Dir\out\', Args[1]);
+  AssertEquals('POSIX path', '-Fu/home/John Smith/units', Args[2]);
+  AssertEquals('Unquoted path', '-Fuplain', Args[3]);
+end;
+
+procedure TTestSplitCommandLine.TestShellCommandRunsProgramWithPathArgument;
+var
+  Exe: string;
+  Args: TList<string>;
+begin
+  Args := TList<string>.Create();
+  TUtils.ShellCommand('fpc -Fu"C:\Pascal Packages\units" -O1', Exe, Args);
+  {$IFDEF WINDOWS}
+  { cmd.exe cannot be handed a command through CreateProcess without its
+    quotes being escaped, so the program is started directly }
+  AssertEquals('Program started directly', 'fpc', Exe);
+  AssertEquals('Count', 2, Args.Count);
+  AssertEquals('Path argument', '-FuC:\Pascal Packages\units', Args[0]);
+  AssertEquals('Last', '-O1', Args[1]);
+  {$ELSE}
+  AssertEquals('POSIX shell', '/bin/sh', Exe);
+  AssertEquals('Count', 2, Args.Count);
+  AssertEquals('Shell flag', '-c', Args[0]);
+  AssertEquals('Command verbatim', 'fpc -Fu"C:\Pascal Packages\units" -O1', Args[1]);
+  {$ENDIF}
 end;
 
 { TTestFPCExecutable }
@@ -1113,6 +1216,7 @@ end;
 initialization
   RegisterTest(TTestCLILicense);
   RegisterTest(TTestQuotePath);
+  RegisterTest(TTestSplitCommandLine);
   RegisterTest(TTestFPCExecutable);
   RegisterTest(TTestCLIFPCExecutable);
   RegisterTest(TTestXmlEscapeText);
