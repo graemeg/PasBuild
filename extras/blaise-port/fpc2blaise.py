@@ -202,7 +202,7 @@ def outside_strings(text, fn):
 def char_literal_index(text):
     """M-020 for S[N] = 'c': the literal sits in a string segment, so the
     match spans code + string + code."""
-    pat = re.compile(r"(\b\w+)\[(\d+)\](\s*(?:=|<>)\s*)'(.|'')'")
+    pat = re.compile(r"(\b\w+)\[(\d+)\](\s*(?:=|<>)\s*)'([^']|'')'")
     def rep(m):
         ch = m.group(4)
         return f"{m.group(1)}[{int(m.group(2)) - 1}]{m.group(3)}Ord('{ch}')"
