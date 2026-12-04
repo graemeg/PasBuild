@@ -34,6 +34,9 @@ type
     procedure TestFpcSourcesUseObjfpcAndFpcUnit;
     procedure TestAggregatorDeclaresModulesInherit;
     procedure TestDefaultMinimumDropsPreRelease;
+    procedure TestBlaiseProjectHasDebugAndReleaseProfiles;
+    procedure TestBlaiseAggregatorHasProfilesModulesInherit;
+    procedure TestFpcProjectHasNoProfiles;
   end;
 
 implementation
@@ -143,6 +146,48 @@ begin
   AssertEquals('0.16.0', TInitCommand.DefaultMinimumVersion('0.16.0-SNAPSHOT'));
   AssertEquals('3.2.2', TInitCommand.DefaultMinimumVersion('3.2.2'));
   AssertEquals('', TInitCommand.DefaultMinimumVersion(''));
+end;
+
+procedure TTestInitForCompiler.TestBlaiseProjectHasDebugAndReleaseProfiles;
+var
+  Config: TProjectConfig;
+  Debug, Release: TProfile;
+begin
+  Config := LoadXml(NewInit('blaise', '0.16.0').GenerateProjectXML(
+    'demo', '1.0.0', 'Me', 'MIT', 'application'));
+  Debug := Config.Profiles.FindById('debug');
+  AssertNotNull('debug profile', Debug);
+  AssertTrue('OPDF debug information, so a debugger has something to read',
+    Debug.CompilerOptions.IndexOf('--debug-opdf') >= 0);
+  AssertTrue('DEBUG define', Debug.Defines.IndexOf('DEBUG') >= 0);
+  Release := Config.Profiles.FindById('release');
+  AssertNotNull('release profile', Release);
+  AssertTrue('RELEASE define', Release.Defines.IndexOf('RELEASE') >= 0);
+end;
+
+procedure TTestInitForCompiler.TestBlaiseAggregatorHasProfilesModulesInherit;
+var
+  Init: TInitCommand;
+  Modules: TStringList;
+  Aggregator, Module: TProjectConfig;
+begin
+  Init := NewInit('blaise', '0.16.0');
+  Modules := TStringList.Create();
+  Modules.Add('core');
+  Aggregator := LoadXml(Init.GeneratePomProjectXML('demo', '1.0.0', 'Me', 'MIT', Modules));
+  AssertNotNull('aggregator debug profile', Aggregator.Profiles.FindById('debug'));
+  AssertNotNull('aggregator release profile', Aggregator.Profiles.FindById('release'));
+  Module := LoadXml(Init.GenerateModuleProjectXML('core', '1.0.0', 'Me', 'MIT', 'library'), True);
+  AssertEquals('modules inherit the aggregator''s profiles', 0, Module.Profiles.Count);
+end;
+
+procedure TTestInitForCompiler.TestFpcProjectHasNoProfiles;
+var
+  Config: TProjectConfig;
+begin
+  Config := LoadXml(NewInit('fpc', '3.2.2').GenerateProjectXML(
+    'demo', '1.0.0', 'Me', 'MIT', 'application'));
+  AssertEquals(0, Config.Profiles.Count);
 end;
 
 initialization

@@ -1032,7 +1032,10 @@ See <<settings-compilers>> for the details, including `~` paths.
 one PasBuild found) and its oldest supported version, writes
 `<compilers>`, and generates sources and a test runner for that compiler:
 FPC sources start with `{$mode objfpc}{$H+}` and test with FPCUnit; Blaise
-sources test with `blaise.testing`.
+sources test with `blaise.testing`.  A Blaise project also gets a `debug`
+profile (`DEBUG` and `--debug-opdf`, the OPDF debug information a debugger
+reads) and a `release` profile (`RELEASE`): build with `pasbuild compile -p
+debug` to debug the program.
 
 === Platform-Specific Code with Conditional Paths
 
@@ -1890,6 +1893,7 @@ pasbuild init
 **Interactive prompts** for:
 
 * Project type (default: application)
+* Compiler (default: the one PasBuild found) and its minimum version
 * Project name (default: current directory name)
 * Version (default: 1.0.0)
 * Author (default: $USER or $USERNAME)
@@ -1897,9 +1901,11 @@ pasbuild init
 
 **What it creates:**
 
-* `project.xml` - Project configuration with test section
+* `project.xml` - Project configuration with test section and `<compilers>`;
+  for Blaise, also `debug` and `release` profiles
 * `src/main/pascal/Main.pas` - Hello World template (application only)
-* `src/test/pascal/TestRunner.pas` - FPCUnit test template
+* `src/test/pascal/TestRunner.pas` - test template: FPCUnit for FPC,
+  `blaise.testing` for Blaise
 * `LICENSE` - Full license text (MIT, BSD-3-Clause, or Proprietary)
 
 **Project type behavior:**

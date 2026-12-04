@@ -30,6 +30,7 @@ type
     function ModeSwitch(): string;
     function CompilersXml(): string;
     function TestSectionXml(): string;
+    function ProfilesXml(): string;
     function GetDefaultProjectName: string;
     function GetDefaultAuthor: string;
     function GenerateLicenseFile(const ALicense: string): string;
@@ -128,6 +129,35 @@ begin
             '      <option>--all --format=plain</option>' + LineEnding +
             '    </frameworkOptions>' + LineEnding;
   Result := Result + '  </test>' + LineEnding;
+end;
+
+{ Build profiles for a Blaise project ('' otherwise).  Without OPDF debug
+  information (--debug-opdf, which on macOS also signs with get-task-allow)
+  a debugger such as pdr-dap has nothing to read, so `-p debug` gives it.
+  Modules inherit the aggregator's profiles, so only a stand-alone project
+  and an aggregator carry them. }
+function TInitCommand.ProfilesXml(): string;
+begin
+  Result := '';
+  if not IsBlaise() then
+    Exit;
+  Result := '  <profiles>' + LineEnding +
+            '    <profile>' + LineEnding +
+            '      <id>debug</id>' + LineEnding +
+            '      <defines>' + LineEnding +
+            '        <define>DEBUG</define>' + LineEnding +
+            '      </defines>' + LineEnding +
+            '      <compilerOptions>' + LineEnding +
+            '        <option>--debug-opdf</option>' + LineEnding +
+            '      </compilerOptions>' + LineEnding +
+            '    </profile>' + LineEnding +
+            '    <profile>' + LineEnding +
+            '      <id>release</id>' + LineEnding +
+            '      <defines>' + LineEnding +
+            '        <define>RELEASE</define>' + LineEnding +
+            '      </defines>' + LineEnding +
+            '    </profile>' + LineEnding +
+            '  </profiles>' + LineEnding;
 end;
 
 { Asks which compiler the project targets and its oldest supported
@@ -233,6 +263,8 @@ begin
             TestSectionXml();
   if CompilersXml() <> '' then
     Result := Result + '' + LineEnding + CompilersXml();
+  if ProfilesXml() <> '' then
+    Result := Result + '' + LineEnding + ProfilesXml();
   Result := Result + '</project>' + LineEnding;
 end;
 
@@ -487,6 +519,8 @@ begin
             '  </modules>' + LineEnding;
   if CompilersXml() <> '' then
     Result := Result + '' + LineEnding + CompilersXml();
+  if ProfilesXml() <> '' then
+    Result := Result + '' + LineEnding + ProfilesXml();
   Result := Result + '</project>' + LineEnding;
 end;
 
