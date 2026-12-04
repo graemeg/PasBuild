@@ -98,7 +98,10 @@ begin
         ActiveDefines.AddStrings(Profile.Defines);
       end
       else
+      begin
         TUtils.LogWarning('Profile not found: ' + ProfileId);
+        TUtils.NoteUnknownProfile(ProfileId, Config.Name);
+      end;
     end;
 
     // Add unit search paths (-Fu)

@@ -404,6 +404,14 @@ pasbuild compile -p debug      # Debug build
 pasbuild compile -p release    # Release build
 ----
 
+A profile the project does not define is ignored with a warning, which is
+repeated at the end of the build:
+
+[source,text]
+----
+[WARNING] Profile "relase" is not defined in: myapp (ignored)
+----
+
 **Build with multiple profiles:**
 
 Profiles can be combined by specifying multiple profile IDs separated by commas. Profiles are applied in the order specified, with later profiles able to override settings from earlier ones.

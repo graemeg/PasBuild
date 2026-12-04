@@ -49,6 +49,7 @@ uses
   PasBuild.Test.Compilers,
   PasBuild.Test.Init,
   PasBuild.Test.CLI,
+  PasBuild.Test.UnknownProfiles,
   PasBuild.Test.Command.Install;
 
 

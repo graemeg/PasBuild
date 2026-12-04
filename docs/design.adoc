@@ -460,7 +460,10 @@ fpc ... -dUseCThreads -dRELEASE ...
 **Rules:**
 
 * Profiles are additive (not replacement)
-* Unknown profile ID → Warning + ignore profile
+* Unknown profile ID → Warning + ignore profile; a module may lack a profile
+  its siblings define, so it does not fail the build.  The warning is
+  repeated once the goal has finished, naming the projects that lack the
+  profile, so it is not lost among the compiler output (GH #19)
 * No profile specified → Only global defines used
 * Multiple profiles supported via comma-separated list: `-p profile1,profile2`
 

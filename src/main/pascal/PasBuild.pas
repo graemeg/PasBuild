@@ -496,6 +496,9 @@ begin
         finally
           Command.Free();
         end;
+        // An unknown profile is only a warning, which scrolls away among the
+        // compiler output (GH #19): repeat each one where it will be seen
+        TUtils.LogUnknownProfiles();
       end;
 
     finally

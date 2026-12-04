@@ -46,6 +46,12 @@ type
     static var FBackend: TCompilerBackend;
     static var FSourceDateEpoch: string;
     static var FSourceDateEpochSet: Boolean;
+    { Unknown profiles noted this run, in order of first sighting, and for
+      each (same index) the projects it was missing from. }
+    static var FUnknownProfileIds: TStringList;
+    static var FUnknownProfileProjects: TList<TStringList>;
+    { The message of the last line logged, so a separator is not doubled. }
+    static var FLastLogMessage: string;
   public
     static property QuietMode: Boolean read FQuietMode write FQuietMode;
     { Compiler backend — set once at startup by PasBuild.pas via the factory. }
@@ -202,6 +208,18 @@ type
     static procedure LogWarning(const AMessage: string);
     static procedure LogTag(const ATag: string; const AMessage: string; AToStdErr: Boolean = False);
     static procedure LogSeparator();
+
+    { Unknown profiles.  Asking for a profile a project does not define is a
+      warning, not an error (a module may lack a profile its siblings have),
+      but the warning scrolls away among the compiler output (GH #19).  Each
+      one is noted as it is met and repeated once the goal has finished. }
+    static procedure NoteUnknownProfile(const AProfileId, AProjectName: string);
+    { One line per unknown profile, naming the projects it was missing from;
+      empty when every requested profile was found. }
+    static function UnknownProfileSummary(): TStringList;
+    { Logs UnknownProfileSummary as warnings, under a separator. }
+    static procedure LogUnknownProfiles();
+    static procedure ClearUnknownProfiles();
 
     { Cache directory helpers }
     static function GetCacheRoot(): string;
@@ -1048,6 +1066,73 @@ begin
     LogTag('[WARNING]', AMessage);
 end;
 
+static procedure TUtils.NoteUnknownProfile(const AProfileId, AProjectName: string);
+var
+  I: Int;
+  Projects: TStringList;
+begin
+  if FUnknownProfileIds = nil then
+  begin
+    FUnknownProfileIds := TStringList.Create();
+    FUnknownProfileProjects := TList<TStringList>.Create();
+  end;
+  I := FUnknownProfileIds.IndexOf(AProfileId);
+  if I < 0 then
+  begin
+    FUnknownProfileIds.Add(AProfileId);
+    Projects := TStringList.Create();
+    FUnknownProfileProjects.Add(Projects);
+  end
+  else
+    Projects := FUnknownProfileProjects[I];
+  if Projects.IndexOf(AProjectName) < 0 then
+    Projects.Add(AProjectName);
+end;
+
+static function TUtils.UnknownProfileSummary(): TStringList;
+var
+  I, J: Int;
+  Projects: TStringList;
+  Line: string;
+begin
+  Result := TStringList.Create();
+  if FUnknownProfileIds = nil then
+    Exit;
+  for I := 0 to FUnknownProfileIds.Count - 1 do
+  begin
+    Projects := FUnknownProfileProjects[I];
+    Line := 'Profile "' + FUnknownProfileIds[I] + '" is not defined in: ';
+    for J := 0 to Projects.Count - 1 do
+    begin
+      if J > 0 then
+        Line := Line + ', ';
+      Line := Line + Projects[J];
+    end;
+    Result.Add(Line + ' (ignored)');
+  end;
+end;
+
+static procedure TUtils.LogUnknownProfiles();
+var
+  Line: string;
+  Lines: TStringList;
+begin
+  Lines := UnknownProfileSummary();
+  if Lines.Count = 0 then
+    Exit;
+  { a multi-module build already ended its reactor summary with one }
+  if FLastLogMessage <> DupeString('-', 72) then
+    LogSeparator();
+  for Line in Lines do
+    LogWarning(Line);
+end;
+
+static procedure TUtils.ClearUnknownProfiles();
+begin
+  FUnknownProfileIds := nil;
+  FUnknownProfileProjects := nil;
+end;
+
 static procedure TUtils.LogTag(const ATag: string; const AMessage: string; AToStdErr: Boolean = False);
 var
   Color: TSimpleColor;
@@ -1060,6 +1145,7 @@ begin
     Color := scRed
   else
     Color := scWhite;
+  FLastLogMessage := AMessage;
   WriteColor(Color, ATag + ' ', AToStdErr);
   if AToStdErr then
     WriteLn(StdErr, AMessage)
