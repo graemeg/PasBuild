@@ -18,7 +18,7 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, blaise.testing,
-  PasBuild.CLI;
+  PasBuild.CLI, PasBuild.Utils.Console;
 
 type
   TTestArgumentParsing = class(TTestCase)
@@ -36,6 +36,12 @@ type
     procedure TestUnknownInlineOptionIsAnError;
     procedure TestShortOptionHasNoInlineForm;
     procedure TestInlineCompilerFoundAnywhere;
+    procedure TestColorDefaultsToAuto;
+    procedure TestInlineColor;
+    procedure TestSeparateColor;
+    procedure TestUnknownColorIsAnError;
+    procedure TestColorWithoutValueIsAnError;
+    procedure TestColorFoundBeforeTheGoal;
   end;
 
 implementation
@@ -157,6 +163,62 @@ begin
   Args := Parse('--help --compiler=/opt/blaise');
   AssertTrue(Args.ShowHelp);
   AssertEquals('/opt/blaise', Args.CompilerExecutable);
+end;
+
+procedure TTestArgumentParsing.TestColorDefaultsToAuto;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile');
+  AssertTrue(Args.ColorMode = cmAuto);
+end;
+
+procedure TTestArgumentParsing.TestInlineColor;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile --color=never');
+  AssertEquals('', Args.ErrorMessage);
+  AssertTrue(Args.ColorMode = cmNever);
+end;
+
+procedure TTestArgumentParsing.TestSeparateColor;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile --color always');
+  AssertEquals('', Args.ErrorMessage);
+  AssertTrue(Args.ColorMode = cmAlways);
+end;
+
+procedure TTestArgumentParsing.TestUnknownColorIsAnError;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile --color=sometimes');
+  AssertEquals('Option --color requires auto, always or never', Args.ErrorMessage);
+end;
+
+procedure TTestArgumentParsing.TestColorWithoutValueIsAnError;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile --color');
+  AssertEquals('Option --color requires auto, always or never', Args.ErrorMessage);
+end;
+
+procedure TTestArgumentParsing.TestColorFoundBeforeTheGoal;
+var
+  Args: TCommandLineArgs;
+begin
+  { Help and parse errors are printed too, so the pre-pass must see --color
+    even when parsing never reaches it. }
+  Args := Parse('--help --color=never');
+  AssertTrue(Args.ShowHelp);
+  AssertTrue(Args.ColorMode = cmNever);
+  Args := Parse('compile --bogus --color=never');
+  AssertEquals('Unknown option: --bogus', Args.ErrorMessage);
+  AssertTrue(Args.ColorMode = cmNever);
 end;
 
 initialization

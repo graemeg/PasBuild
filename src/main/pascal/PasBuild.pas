@@ -15,6 +15,7 @@ uses
   PasBuild.Types,
   PasBuild.Config,
   PasBuild.CLI,
+  PasBuild.Utils.Console,
   PasBuild.Command,
   PasBuild.Command.Clean,
   PasBuild.Command.ProcessResources,
@@ -78,6 +79,7 @@ begin
   Result := 0;
   // Parse command line arguments
   Args := TArgumentParser.ParseArguments();
+  SetColorMode(Args.ColorMode);
 
   // Suppress informational output for machine-consumable commands
   TUtils.QuietMode := Args.Goal = bgResolve;

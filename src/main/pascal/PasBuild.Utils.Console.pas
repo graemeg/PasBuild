@@ -10,9 +10,11 @@
 
 unit PasBuild.Utils.Console;
 
-{ Coloured console output.  Colours are ANSI escape sequences, written only
-  when the stream is a terminal; on Windows, SysUtils.IsTerminal also turns
-  on the console's escape processing (Windows 10 and later). }
+{ Coloured console output.  Colours are ANSI escape sequences.  The colour
+  mode (--color) decides when they are written: by default (auto) only when
+  the stream is a terminal and NO_COLOR is not set (https://no-color.org).
+  On Windows, SysUtils.IsTerminal also turns on the console's escape
+  processing (Windows 10 and later). }
 
 interface
 
@@ -40,6 +42,10 @@ type
     scBrightWhite = 97
   );
 
+  { When output is coloured: auto (a terminal, without NO_COLOR), always or
+    never. }
+  TColorMode = (cmAuto, cmAlways, cmNever);
+
 { AText in AColor's escape sequence when AColoured, else AText unchanged. }
 function ColorText(AColor: TSimpleColor; const AText: string; AColoured: Boolean): string;
 
@@ -49,6 +55,19 @@ procedure WriteColor(AColor: TSimpleColor; const AText: string; AToStdErr: Boole
 
 function StdOutIsConsole(): Boolean;
 function StdErrIsConsole(): Boolean;
+
+{ AMode for 'auto', 'always' or 'never' (any case); False for anything
+  else. }
+function ColorModeFromString(const AValue: string; out AMode: TColorMode): Boolean;
+
+{ Whether output is coloured in AMode, on a stream that is (AIsTerminal) or
+  is not a terminal, with ANoColor the value of NO_COLOR.  always wins over
+  NO_COLOR; an empty NO_COLOR counts as unset. }
+function ShouldColor(AMode: TColorMode; AIsTerminal: Boolean; const ANoColor: string): Boolean;
+
+{ The colour mode WriteColor uses (default: cmAuto). }
+procedure SetColorMode(AMode: TColorMode);
+function GetColorMode(): TColorMode;
 
 implementation
 
@@ -60,6 +79,7 @@ var
   { -1 until asked; then 0 or 1 }
   GStdOutIsConsole: Int = -1;
   GStdErrIsConsole: Int = -1;
+  GColorMode: TColorMode = cmAuto;
 
 function ColorText(AColor: TSimpleColor; const AText: string; AColoured: Boolean): string;
 begin
@@ -72,9 +92,46 @@ end;
 procedure WriteColor(AColor: TSimpleColor; const AText: string; AToStdErr: Boolean = False);
 begin
   if AToStdErr then
-    Write(StdErr, ColorText(AColor, AText, StdErrIsConsole()))
+    Write(StdErr, ColorText(AColor, AText,
+      ShouldColor(GColorMode, StdErrIsConsole(), GetEnvironmentVariable('NO_COLOR'))))
   else
-    Write(ColorText(AColor, AText, StdOutIsConsole()));
+    Write(ColorText(AColor, AText,
+      ShouldColor(GColorMode, StdOutIsConsole(), GetEnvironmentVariable('NO_COLOR'))));
+end;
+
+function ColorModeFromString(const AValue: string; out AMode: TColorMode): Boolean;
+var
+  Value: string;
+begin
+  Value := LowerCase(AValue);
+  Result := True;
+  AMode := cmAuto;
+  if Value = 'always' then
+    AMode := cmAlways
+  else if Value = 'never' then
+    AMode := cmNever
+  else if Value <> 'auto' then
+    Result := False;
+end;
+
+function ShouldColor(AMode: TColorMode; AIsTerminal: Boolean; const ANoColor: string): Boolean;
+begin
+  case AMode of
+    cmAlways: Result := True;
+    cmNever: Result := False;
+  else
+    Result := AIsTerminal and (ANoColor = '');
+  end;
+end;
+
+procedure SetColorMode(AMode: TColorMode);
+begin
+  GColorMode := AMode;
+end;
+
+function GetColorMode(): TColorMode;
+begin
+  Result := GColorMode;
 end;
 
 function StdOutIsConsole(): Boolean;

@@ -690,6 +690,30 @@ pasbuild package
 
 **Deprecated aliases:** `--fpc` and `PASBUILD_FPC` are deprecated aliases for `--compiler` and `PASBUILD_COMPILER`. They continue to work but emit a warning; migrate to the new names.
 
+=== Coloured Output
+
+PasBuild colours its `[INFO]`, `[WARNING]` and `[ERROR]` tags.  The `--color`
+option decides when:
+
+* `auto` (the default): only when the output is a terminal and the `NO_COLOR`
+  environment variable is not set.  Piped or redirected output stays plain.
+* `always`: colour even when the output is not a terminal, for example in a
+  CI log viewer that renders ANSI colours, or when piping into `less -R`.
+  It also overrides `NO_COLOR`.
+* `never`: plain output, even on a terminal.
+
+[source,shell]
+----
+pasbuild compile --color=never        # Plain output on a terminal
+pasbuild compile --color=always | less -R
+
+# Turn colour off for every tool that honours https://no-color.org
+export NO_COLOR=1
+pasbuild compile
+----
+
+An empty `NO_COLOR` is treated as unset.
+
 === Multi-Module Projects
 
 For large projects with multiple components, PasBuild supports Maven-style multi-module projects with:
@@ -2381,6 +2405,7 @@ pasbuild publish                  # Submit library manifests to a package regist
 --sha256 <hex>                    # Archive checksum, skips the download (publish)
 --dry-run                         # Generate manifests without submitting (publish)
 -v, --verbose                     # Show full compiler output
+--color <auto|always|never>       # Colour the output (default: auto; honours NO_COLOR)
 -h, --help                        # Show help message
 --version                         # Show version information
 ----

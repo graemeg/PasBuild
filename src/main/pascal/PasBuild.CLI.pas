@@ -14,7 +14,8 @@ interface
 
 uses
   StrUtils,
-  Classes, SysUtils;
+  Classes, SysUtils,
+  PasBuild.Utils.Console;
 
 const
   PASBUILD_VERSION = {$EMBEDSTR '../../../target/version.inc'};
@@ -44,6 +45,7 @@ type
     ShowVersion: Boolean;
     ShowLicense: Boolean;
     Verbose: Boolean;
+    ColorMode: TColorMode;  // --color=auto|always|never (default: auto)
     ErrorMessage: string;
   end;
 
@@ -170,7 +172,8 @@ static function TArgumentParser.ParseArgumentList(AArgs: TStringList): TCommandL
 var
   I: Int;
   Arg, Name, InlineValue, Value: string;
-  HasInline: Boolean;
+  HasInline, CompilerFound: Boolean;
+  Mode: TColorMode;
 begin
   // Initialize result
   Result.Goal := bgUnknown;
@@ -191,24 +194,34 @@ begin
   Result.ShowVersion := False;
   Result.ShowLicense := False;
   Result.Verbose := False;
+  Result.ColorMode := cmAuto;
   Result.ErrorMessage := '';
 
-  // Pre-pass: extract --compiler (or deprecated --fpc) from anywhere in args,
-  // so the compiler is known even when help is all that runs
+  // Pre-pass: extract --compiler (or deprecated --fpc) and --color from
+  // anywhere in args, so they apply even when help, or an error about an
+  // earlier option, is all that runs.  A bad --color value is reported by
+  // the main pass.
+  CompilerFound := False;
   I := 0;
   while I < AArgs.Count do
   begin
     SplitLongOption(AArgs[I], Name, InlineValue, HasInline);
-    if Name = '--compiler' then
+    if (Name = '--compiler') and not CompilerFound then
     begin
       if TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
         Result.CompilerExecutable := Value;
-      Break;
+      CompilerFound := True;
     end
-    else if (Name = '--fpc') and (Result.CompilerExecutable = '') then
+    else if (Name = '--fpc') and not CompilerFound and (Result.CompilerExecutable = '') then
     begin
       if TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) then
         Result.CompilerExecutable := Value;
+    end
+    else if Name = '--color' then
+    begin
+      if TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) and
+        ColorModeFromString(Value, Mode) then
+        Result.ColorMode := Mode;
     end;
     Inc(I);
   end;
@@ -324,6 +337,17 @@ begin
       end;
       Result.CompilerExecutable := Value;
     end
+    // Colour mode
+    else if Name = '--color' then
+    begin
+      if not (TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) and
+        ColorModeFromString(Value, Mode)) then
+      begin
+        Result.ErrorMessage := 'Option ' + Name + ' requires auto, always or never';
+        Exit;
+      end;
+      Result.ColorMode := Mode;
+    end
     // Deprecated alias
     else if Name = '--fpc' then
     begin
@@ -421,6 +445,7 @@ begin
   WriteLn('  --dry-run                    Generate output without submitting (publish goal)');
   WriteLn('  --sha256 <hex>               Archive checksum for publish goal (skips download)');
   WriteLn('  -v, --verbose                Show full compiler output');
+  WriteLn('  --color <auto|always|never>  Colour the output (default: auto, a terminal without NO_COLOR)');
   WriteLn('  -h, --help                   Show this help message');
   WriteLn('  --version                    Show version information');
   WriteLn('  --license                    Show license information');

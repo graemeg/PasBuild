@@ -24,6 +24,20 @@ type
     procedure TestColorTextOnATerminal;
   end;
 
+  { --color=auto|always|never and NO_COLOR (https://no-color.org). }
+  TTestUtilsConsoleColorMode = class(TTestCase)
+  published
+    procedure TestColorModeFromString;
+    procedure TestColorModeFromStringIgnoresCase;
+    procedure TestUnknownColorModeIsRejected;
+    procedure TestAutoFollowsTheTerminal;
+    procedure TestAutoHonoursNoColor;
+    procedure TestEmptyNoColorIsIgnored;
+    procedure TestNeverOnATerminal;
+    procedure TestAlwaysWithoutATerminal;
+    procedure TestAlwaysOverridesNoColor;
+  end;
+
 implementation
 
 procedure TTestUtilsConsoleWriteColor.TestWriteColorRedirected;
@@ -44,7 +58,70 @@ begin
   AssertEquals(#27'[92mok'#27'[0m', ColorText(scBrightGreen, 'ok', True));
 end;
 
+{ TTestUtilsConsoleColorMode }
+
+procedure TTestUtilsConsoleColorMode.TestColorModeFromString;
+var
+  Mode: TColorMode;
+begin
+  AssertTrue(ColorModeFromString('auto', Mode));
+  AssertTrue(Mode = cmAuto);
+  AssertTrue(ColorModeFromString('always', Mode));
+  AssertTrue(Mode = cmAlways);
+  AssertTrue(ColorModeFromString('never', Mode));
+  AssertTrue(Mode = cmNever);
+end;
+
+procedure TTestUtilsConsoleColorMode.TestColorModeFromStringIgnoresCase;
+var
+  Mode: TColorMode;
+begin
+  AssertTrue(ColorModeFromString('Never', Mode));
+  AssertTrue(Mode = cmNever);
+end;
+
+procedure TTestUtilsConsoleColorMode.TestUnknownColorModeIsRejected;
+var
+  Mode: TColorMode;
+begin
+  AssertFalse(ColorModeFromString('sometimes', Mode));
+  AssertFalse(ColorModeFromString('', Mode));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestAutoFollowsTheTerminal;
+begin
+  AssertTrue(ShouldColor(cmAuto, True, ''));
+  AssertFalse(ShouldColor(cmAuto, False, ''));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestAutoHonoursNoColor;
+begin
+  AssertFalse(ShouldColor(cmAuto, True, '1'));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestEmptyNoColorIsIgnored;
+begin
+  // no-color.org: only a NO_COLOR that is present and not empty counts
+  AssertTrue(ShouldColor(cmAuto, True, ''));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestNeverOnATerminal;
+begin
+  AssertFalse(ShouldColor(cmNever, True, ''));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestAlwaysWithoutATerminal;
+begin
+  AssertTrue(ShouldColor(cmAlways, False, ''));
+end;
+
+procedure TTestUtilsConsoleColorMode.TestAlwaysOverridesNoColor;
+begin
+  AssertTrue(ShouldColor(cmAlways, False, '1'));
+end;
+
 initialization
   RegisterTest(TTestUtilsConsoleWriteColor);
+  RegisterTest(TTestUtilsConsoleColorMode);
 
 end.
