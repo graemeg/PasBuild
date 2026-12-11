@@ -54,13 +54,22 @@ var
   PhaseInfo: TPluginPhaseInfo;
   CompilerPath: string;
   EnvCompiler: string;
-  DeclaredCompilerPath: string;
+  DeclaredCompilerPath, DeclaredKind: string;
 
 { The kind of compiler AExecutable is ('fpc' or 'blaise'), for the choice
   a project's <compilers> makes. }
 function KindOfExecutable(const AExecutable: string): string;
 begin
   Result := TCompilerBackendFactory.KindOf(AExecutable);
+end;
+
+{ The active compiler for the log: its kind and executable, AReason, and
+  whether it was found. }
+function CompilerDescription(const APath, AReason: string): string;
+begin
+  Result := TUtils.GetCompilerBackend().Name() + ' (' + APath + ')' + AReason;
+  if not TUtils.GetCompilerBackend().Found then
+    Result := Result + ', not found';
 end;
 
 { Absolute, when APath names a directory: relative paths would break once
@@ -107,8 +116,7 @@ begin
       Args.CompilerExecutable, EnvCompiler, nil, nil, @KindOfExecutable));
     TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
     TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
-    TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend().Name()
-      + ' (' + CompilerPath + ')');
+    TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath, ''));
   end;
 
   // Handle help
@@ -263,10 +271,17 @@ begin
       if DeclaredCompilerPath <> CompilerPath then
       begin
         CompilerPath := DeclaredCompilerPath;
-        TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
+        { PASBUILD_COMPILER is chosen only when it is a declared kind;
+          anything else is the first declared compiler }
+        if CompilerPath = EnvCompiler then
+          DeclaredKind := ''
+        else
+          DeclaredKind := Config.Compilers[0].Name;
+        TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(
+          CompilerPath, DeclaredKind));
         TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
-        TUtils.LogInfo('Compiler: ' + TUtils.GetCompilerBackend().Name()
-          + ' (' + CompilerPath + '), as project.xml declares');
+        TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath,
+          ', as project.xml declares'));
       end;
     end;
 

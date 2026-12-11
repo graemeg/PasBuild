@@ -24,9 +24,15 @@ type
   private
     FExecutable: string;
     FNoIncremental: Boolean;
+    FFound: Boolean;
   public
     constructor Create(const AExecutable: string);
     property Executable: string read FExecutable;
+
+    { False when the executable could not be started (not installed, or
+      not on the PATH): a build then stops with an error naming it, and
+      the version and target queries give their defaults.  Default True. }
+    property Found: Boolean read FFound write FFound;
 
     { Set from the --no-incremental CLI flag.  Backends that have no notion of
       incremental compilation (e.g. FPC) ignore it. }
@@ -122,6 +128,7 @@ constructor TCompilerBackend.Create(const AExecutable: string);
 begin
   inherited Create();
   FExecutable := AExecutable;
+  FFound := True;
 end;
 
 function TCompilerBackend.IncrementalFlag: string;

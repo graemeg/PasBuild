@@ -275,6 +275,16 @@ var
 begin
   Result := 0;
 
+  { A compiler that cannot be started is named, with the ways to provide
+    it, before anything else is said about it }
+  if not TUtils.GetCompilerBackend().Found then
+  begin
+    TUtils.LogError(TUtils.CompilerNotFoundError(
+      TUtils.GetCompilerBackend().Executable, Config.Name));
+    Result := 1;
+    Exit;
+  end;
+
   { A project that declares its compilers is not handed to another one:
     the error says so, rather than leaving a wall of compile errors }
   Unsupported := TUtils.CompilerSupportError(Config.Compilers,

@@ -52,11 +52,12 @@ end;
 function TBlaiseBackend.GetVersion: string;
 var
   Output: string;
+  Started: Boolean;
   Lines: TStringList;
   ExitCode: Int;
 begin
   { 'blaise --help' prints "Blaise Compiler vX.Y.Z" on the first line. }
-  ExitCode := TUtils.ExecuteProcessWithCapture(Executable + ' --help', Output);
+  ExitCode := TUtils.ProbeProcess(Executable, ['--help'], Output, Started);
   if ExitCode <> 0 then
   begin
     Result := '';

@@ -16,18 +16,20 @@ uses
   Classes, Generics.Collections, PasBuild.Types, PasBuild.Compiler.Backend;
 
 type
-  { Creates the appropriate TCompilerBackend for a given executable.
-
-    Detection strategy: run '<exe> --help' and look for "Blaise" in the
-    first line of output.  Blaise prints "Blaise Compiler vX.Y.Z" there;
-    FPC does not respond to --help with that string.  Falls back to FPC
-    when detection is inconclusive. }
   { What kind of compiler an executable is: 'fpc' or 'blaise'. }
   TCompilerKindFunc = reference to function(const AExecutable: string): string;
 
   TCompilerBackendFactory = class
   public
-    static function CreateFromExecutable(const AExecutable: string): TCompilerBackend;
+    { The backend for AExecutable.  Detection: run '<exe> --help' and look
+      for "Blaise" in the first line of output.  Blaise prints "Blaise
+      Compiler vX.Y.Z" there; FPC does not respond to --help with that
+      string, so anything else is FPC.  An executable that cannot be started
+      gives a backend that is not Found, of the kind AKind ('fpc' or
+      'blaise', as a project declares), else the kind its file name
+      suggests ('blaise' or 'blaise.exe' is Blaise), else FPC. }
+    static function CreateFromExecutable(const AExecutable: string;
+      const AKind: string = ''): TCompilerBackend;
     { The compiler executable a run uses.  AExplicit (--compiler) always
       wins.  A project that declares its compilers (ADeclared) is built by
       one of them: AEnvironment (PASBUILD_COMPILER) when it is one of the
@@ -52,13 +54,26 @@ uses
   PasBuild.Compiler.Blaise;
 
 static function TCompilerBackendFactory.CreateFromExecutable(
-  const AExecutable: string): TCompilerBackend;
+  const AExecutable: string; const AKind: string = ''): TCompilerBackend;
 var
   Output: string;
-  FirstLine: string;
+  FirstLine, Kind: string;
   P: Int;
+  Started: Boolean;
 begin
-  TUtils.ExecuteProcessWithCapture(AExecutable + ' --help', Output);
+  TUtils.ProbeProcess(AExecutable, ['--help'], Output, Started);
+  if not Started then
+  begin
+    Kind := LowerCase(AKind);
+    if Kind = '' then
+      Kind := LowerCase(ChangeFileExt(ExtractFileName(AExecutable), ''));
+    if Kind = 'blaise' then
+      Result := TBlaiseBackend.Create(AExecutable)
+    else
+      Result := TFPCBackend.Create(AExecutable);
+    Result.Found := False;
+    Exit;
+  end;
   FirstLine := Output;
   P := Pos(LineEnding, FirstLine);
   if P >= 0 then

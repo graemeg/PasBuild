@@ -65,6 +65,20 @@ type
     procedure TestSettingsPathMayStartAtHome;
   end;
 
+  { A compiler that cannot be started (not installed, not on the PATH):
+    probing it is quiet, its backend says it was not found and keeps the
+    kind the project declares or its name suggests, and a build names the
+    missing compiler. }
+  TTestMissingCompiler = class(TTestCase)
+  published
+    procedure TestProbeReportsNotStarted;
+    procedure TestMissingCompilerIsNotFound;
+    procedure TestMissingCompilerTakesTheDeclaredKind;
+    procedure TestMissingCompilerNamedBlaiseIsBlaise;
+    procedure TestMissingCompilerOtherwiseIsFpc;
+    procedure TestNotFoundMessageNamesTheCompilerAndTheRemedies;
+  end;
+
   TTestPublishedCompilers = class(TTestCase)
   protected
     procedure SetUp; override;
@@ -439,10 +453,67 @@ begin
   AssertEquals('only that one', -1, Pos('<name>fpc</name>', Manifest));
 end;
 
+{ TTestMissingCompiler }
+
+const
+  MissingCompiler = 'pasbuild-no-such-compiler';
+
+procedure TTestMissingCompiler.TestProbeReportsNotStarted;
+var
+  Output: string;
+  Started: Boolean;
+begin
+  Started := True;
+  AssertTrue('a failure exit code',
+    TUtils.ProbeProcess(MissingCompiler, ['--help'], Output, Started) <> 0);
+  AssertFalse('not started', Started);
+  AssertEquals('no output', '', Output);
+end;
+
+procedure TTestMissingCompiler.TestMissingCompilerIsNotFound;
+begin
+  AssertFalse(TCompilerBackendFactory.CreateFromExecutable(MissingCompiler).Found);
+end;
+
+procedure TTestMissingCompiler.TestMissingCompilerTakesTheDeclaredKind;
+begin
+  AssertEquals('Blaise',
+    TCompilerBackendFactory.CreateFromExecutable(MissingCompiler, 'blaise').Name());
+  AssertEquals('FPC',
+    TCompilerBackendFactory.CreateFromExecutable(MissingCompiler, 'fpc').Name());
+end;
+
+procedure TTestMissingCompiler.TestMissingCompilerNamedBlaiseIsBlaise;
+begin
+  AssertEquals('bare name', 'Blaise',
+    TCompilerBackendFactory.CreateFromExecutable('blaise').Name());
+  AssertEquals('a path with .exe', 'Blaise',
+    TCompilerBackendFactory.CreateFromExecutable('/no/such/dir/blaise.exe').Name());
+end;
+
+procedure TTestMissingCompiler.TestMissingCompilerOtherwiseIsFpc;
+begin
+  AssertEquals('FPC', TCompilerBackendFactory.CreateFromExecutable(MissingCompiler).Name());
+end;
+
+procedure TTestMissingCompiler.TestNotFoundMessageNamesTheCompilerAndTheRemedies;
+var
+  Msg: string;
+begin
+  Msg := TUtils.CompilerNotFoundError('blaise', 'btest');
+  AssertTrue(Msg, Pos('btest needs blaise', Msg) >= 0);
+  AssertTrue(Msg, Pos('could not be started', Msg) >= 0);
+  AssertTrue(Msg, Pos('PATH', Msg) >= 0);
+  AssertTrue(Msg, Pos('settings.xml', Msg) >= 0);
+  AssertTrue(Msg, Pos('PASBUILD_COMPILER', Msg) >= 0);
+  AssertTrue(Msg, Pos('--compiler', Msg) >= 0);
+end;
+
 initialization
   RegisterTest(TTestCompilersDeclaration);
   RegisterTest(TTestCompilerSupportCheck);
   RegisterTest(TTestCompilerChoice);
+  RegisterTest(TTestMissingCompiler);
   RegisterTest(TTestPublishedCompilers);
 
 end.

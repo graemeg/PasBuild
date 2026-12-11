@@ -98,6 +98,13 @@ type
       program cannot be started. }
     static function RunProcess(const AExecutable: string; AArgs: TList<string>;
       const AWorkDir: string; AEnv: TStringList; AOnOutput: TOutputChunk): Int;
+    { Run AExecutable with AArgs (no shell) to ask it something, such as a
+      compiler's version: its exit code, with standard output and error in
+      AOutput.  A program that cannot be started is an answer, not an
+      error: AStarted is False, AOutput '' and the result 127 (as a shell
+      reports a missing command), and nothing is logged. }
+    static function ProbeProcess(const AExecutable: string; const AArgs: array of string;
+      out AOutput: string; out AStarted: Boolean): Int;
     { The program and arguments that run ACommand.  On POSIX that is
       /bin/sh -c ACommand.  On Windows the program is started directly with
       ACommand split by SplitCommandLine: cmd.exe /c cannot be used, as
@@ -149,6 +156,9 @@ type
       compiler could not be run to report one. }
     static function PackageCompilerVersionError(
       const APackage, ACompiler, AMinimum, AFound: string): string;
+    { Why the project AProject cannot be built: the compiler ACompiler (its
+      kind, or the executable it was told to use) could not be started. }
+    static function CompilerNotFoundError(const ACompiler, AProject: string): string;
 
     { Cross-process remote-resolve stack (comma-separated name:version
       entries carried in the PASBUILD_RESOLVE_STACK environment variable)
@@ -571,6 +581,35 @@ begin
   end;
 end;
 
+static function TUtils.ProbeProcess(const AExecutable: string; const AArgs: array of string;
+  out AOutput: string; out AStarted: Boolean): Int;
+var
+  Args: TList<string>;
+  I: Int;
+  Captured: string;
+begin
+  AOutput := '';
+  AStarted := True;
+  Captured := '';
+  Args := TList<string>.Create();
+  for I := Low(AArgs) to High(AArgs) do
+    Args.Add(AArgs[I]);
+  try
+    Result := RunProcess(AExecutable, Args, '', nil,
+      procedure(const AChunk: string)
+      begin
+        Captured := Captured + AChunk;
+      end);
+    AOutput := Captured;
+  except
+    on E: EProcessStartError do
+    begin
+      AStarted := False;
+      Result := 127;
+    end;
+  end;
+end;
+
 static function TUtils.ExecuteProcessInDirWithCapture(const AExecutable: string;
   const AArgs: array of string; const AWorkDir: string;
   out AOutput: string; AExtraEnv: TStringList = nil): Int;
@@ -792,6 +831,14 @@ begin
   else if CompareVersions(AFound, AMinimum) < 0 then
     Result := Format('Package "%s" requires %s %s or later, but this is %s %s',
       [APackage, ACompiler, AMinimum, ACompiler, AFound]);
+end;
+
+static function TUtils.CompilerNotFoundError(const ACompiler, AProject: string): string;
+begin
+  Result := Format('%s needs %s, but %s could not be started: install it and put it ' +
+    'on the PATH, or give its path in ~/.pasbuild/settings.xml (<compilers>), ' +
+    'in PASBUILD_COMPILER or with --compiler',
+    [AProject, ACompiler, ACompiler]);
 end;
 
 static function TUtils.ResolveStackContains(const AStack, AEntry: string): Boolean;

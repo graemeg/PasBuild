@@ -52,9 +52,10 @@ end;
 function TFPCBackend.GetVersion: string;
 var
   Output: string;
+  Started: Boolean;
   ExitCode: Int;
 begin
-  ExitCode := TUtils.ExecuteProcessWithCapture(Executable + ' -iV', Output);
+  ExitCode := TUtils.ProbeProcess(Executable, ['-iV'], Output, Started);
   if ExitCode = 0 then
     Result := Trim(Output)
   else
@@ -62,13 +63,14 @@ begin
 end;
 
 { What `fpc -i<AInfo>` prints, or ADefault when the compiler cannot be
-  run: the shell's "not found" message is output too, and must not become
-  part of an artifact's name. }
+  run: the output of a failed run must not become part of an artifact's
+  name. }
 function QueryTarget(const AExecutable, AInfo, ADefault: string): string;
 var
   Output: string;
+  Started: Boolean;
 begin
-  if TUtils.ExecuteProcessWithCapture(AExecutable + ' -i' + AInfo, Output) = 0 then
+  if TUtils.ProbeProcess(AExecutable, ['-i' + AInfo], Output, Started) = 0 then
     Result := Trim(Output)
   else
     Result := '';
