@@ -50,6 +50,9 @@ type
     procedure TestQueryPhaseNone;
     procedure TestQueryPhaseInvalid;
     procedure TestQueryPhaseWithAfterPrefix;
+    { The plugin is run directly, not through a shell: a path the shell
+      would expand ('$x') still names the plugin }
+    procedure TestQueryPhaseInPathWithShellCharacters;
   end;
 
   { Test TPluginCommand }
@@ -355,6 +358,25 @@ begin
 
   Info := TPluginDiscovery.QueryPluginPhase(PluginPath);
   AssertTrue('Phase should be valid for bare goal name', Info.Valid);
+  AssertEquals('AfterGoal should be bgCompile', Ord(bgCompile), Ord(Info.AfterGoal));
+end;
+
+procedure TTestPluginPhaseQuery.TestQueryPhaseInPathWithShellCharacters;
+var
+  Info: TPluginPhaseInfo;
+  PluginDir, PluginPath: string;
+begin
+  {$IFDEF WINDOWS}
+  // The mock plugins are /bin/sh scripts; a Windows plugin is an .exe
+  Ignore('Unix-only: the mock plugin is a shell script');
+  Exit;
+  {$ENDIF}
+  PluginDir := IncludeTrailingPathDelimiter(FTempDir) + 'plugins $x';
+  PluginPath := IncludeTrailingPathDelimiter(PluginDir) + 'pasbuild-test';
+  CreateMockPluginWithPhase(PluginDir, 'pasbuild-test', 'after:compile');
+
+  Info := TPluginDiscovery.QueryPluginPhase(PluginPath);
+  AssertTrue('Phase should be valid', Info.Valid);
   AssertEquals('AfterGoal should be bgCompile', Ord(bgCompile), Ord(Info.AfterGoal));
 end;
 

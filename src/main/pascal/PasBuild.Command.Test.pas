@@ -370,9 +370,7 @@ begin
   end;
 
   // Make executable on Unix systems
-  {$IFDEF UNIX}
-  TUtils.ExecuteProcess('chmod +x ' + TestExecutable, False);
-  {$ENDIF}
+  TUtils.MakeExecutable(TestExecutable);
 
   // Change to output directory so test fixtures are found via relative paths
   OriginalDir := TUtils.CurrentDir();

@@ -188,6 +188,7 @@ end;
 static function TPluginDiscovery.QueryPluginPhase(const AExecutablePath: string): TPluginPhaseInfo;
 var
   Output: string;
+  Started: Boolean;
   ExitCode: Int;
   PhaseLine: string;
 begin
@@ -195,8 +196,9 @@ begin
   Result.AfterGoal := bgUnknown;
   Result.Description := '';
 
-  ExitCode := TUtils.ExecuteProcessWithCapture(
-    TUtils.QuotePath(AExecutablePath) + ' --pasbuild-phase', Output);
+  { Run directly (no shell); a plugin that cannot be started gives no
+    phase, as one that fails does }
+  ExitCode := TUtils.ProbeProcess(AExecutablePath, ['--pasbuild-phase'], Output, Started);
 
   if ExitCode <> 0 then
     Exit;

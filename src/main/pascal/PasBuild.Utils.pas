@@ -176,6 +176,9 @@ type
     static function IsCompilerAvailable(): Boolean;
 
     { Path utilities }
+    { Give APath's owner, group and others execute permission (chmod +x),
+      without a shell.  Nothing on Windows, which has no execute bits. }
+    static procedure MakeExecutable(const APath: string);
     static function QuotePath(const APath: string): string;
 
     { XML utilities }
@@ -981,6 +984,13 @@ end;
 static function TUtils.IsCompilerAvailable(): Boolean;
 begin
   Result := GetCompilerBackend().GetVersion() <> '';
+end;
+
+static procedure TUtils.MakeExecutable(const APath: string);
+begin
+  {$IFDEF UNIX}
+  SetPermissions(APath, GetPermissions(APath) or &111);
+  {$ENDIF}
 end;
 
 static function TUtils.QuotePath(const APath: string): string;

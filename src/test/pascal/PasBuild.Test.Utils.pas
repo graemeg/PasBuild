@@ -21,7 +21,8 @@ uses
   PasBuild.Compiler.FPC,
   PasBuild.Compiler.Blaise,
   PasBuild.Compiler.Factory,
-  PasBuild.Types;
+  PasBuild.Types,
+  PasBuild.Test.Files;
 
 type
   { A directory listed under several conditions (fpGUI lists corelib/x11
@@ -206,6 +207,13 @@ type
     procedure TestContainsExactEntry;
     procedure TestNoSubstringFalsePositives;
     procedure TestAppendToStack;
+  end;
+
+  { TUtils.MakeExecutable: the execute bits are set without a shell, so
+    a path the shell would split or expand is still the file changed }
+  TTestMakeExecutable = class(TTestCase)
+  published
+    procedure TestSetsTheExecuteBits;
   end;
 
 implementation
@@ -1213,6 +1221,30 @@ begin
   AssertEquals('No e-mail address', -1, Pos('@', TArgumentParser.LicenseText()));
 end;
 
+{ TTestMakeExecutable }
+
+procedure TTestMakeExecutable.TestSetsTheExecuteBits;
+var
+  Dir, Path: string;
+begin
+  {$IFDEF WINDOWS}
+  Ignore('Unix-only: Windows has no execute bits');
+  Exit;
+  {$ENDIF}
+  Dir := IncludeTrailingPathDelimiter(GetTempDir()) + 'pasbuild-make-exec $x ' +
+    IntToStr(GetProcessID());
+  ForceDirectories(Dir);
+  try
+    Path := IncludeTrailingPathDelimiter(Dir) + 'Test Runner';
+    WriteFile(Path, 'x');
+    SetPermissions(Path, &644);
+    TUtils.MakeExecutable(Path);
+    AssertEquals('rwxr-xr-x', &755, GetPermissions(Path) and &777);
+  finally
+    RemoveTreeIfExists(Dir);
+  end;
+end;
+
 initialization
   RegisterTest(TTestCLILicense);
   RegisterTest(TTestQuotePath);
@@ -1231,5 +1263,6 @@ initialization
   RegisterTest(TTestCompareVersions);
   RegisterTest(TTestResolveStack);
   RegisterTest(TTestConditionalPathScan);
+  RegisterTest(TTestMakeExecutable);
 
 end.
