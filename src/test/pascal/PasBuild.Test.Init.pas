@@ -34,6 +34,11 @@ type
     procedure TestFpcSourcesUseObjfpcAndFpcUnit;
     procedure TestAggregatorDeclaresModulesInherit;
     procedure TestDefaultMinimumDropsPreRelease;
+    { The compiler init offers: the one PASBUILD_COMPILER or --compiler
+      names, else the start-up compiler when it is installed, else blaise }
+    procedure TestChosenCompilerIsTheDefaultEvenWhenMissing;
+    procedure TestInstalledCompilerIsTheDefault;
+    procedure TestBlaiseWhenTheStartupCompilerIsMissing;
     procedure TestBlaiseProjectHasDebugAndReleaseProfiles;
     procedure TestBlaiseAggregatorHasProfilesModulesInherit;
     procedure TestFpcProjectHasNoProfiles;
@@ -146,6 +151,24 @@ begin
   AssertEquals('0.16.0', TInitCommand.DefaultMinimumVersion('0.16.0-SNAPSHOT'));
   AssertEquals('3.2.2', TInitCommand.DefaultMinimumVersion('3.2.2'));
   AssertEquals('', TInitCommand.DefaultMinimumVersion(''));
+end;
+
+procedure TTestInitForCompiler.TestChosenCompilerIsTheDefaultEvenWhenMissing;
+begin
+  AssertEquals('blaise', TInitCommand.DefaultCompiler(True, 'Blaise', False));
+  AssertEquals('fpc', TInitCommand.DefaultCompiler(True, 'FPC', False));
+  AssertEquals('fpc', TInitCommand.DefaultCompiler(True, 'FPC', True));
+end;
+
+procedure TTestInitForCompiler.TestInstalledCompilerIsTheDefault;
+begin
+  AssertEquals('fpc', TInitCommand.DefaultCompiler(False, 'FPC', True));
+  AssertEquals('blaise', TInitCommand.DefaultCompiler(False, 'Blaise', True));
+end;
+
+procedure TTestInitForCompiler.TestBlaiseWhenTheStartupCompilerIsMissing;
+begin
+  AssertEquals('blaise', TInitCommand.DefaultCompiler(False, 'FPC', False));
 end;
 
 procedure TTestInitForCompiler.TestBlaiseProjectHasDebugAndReleaseProfiles;

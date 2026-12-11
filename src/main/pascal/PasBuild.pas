@@ -474,7 +474,11 @@ begin
             Command := TResolveCommand.Create(Config, Args.ProfileIds);
 
           bgInit:
+          begin
             Command := TInitCommand.Create(Config, Args.ProfileIds);
+            TInitCommand(Command).CompilerChosen :=
+              (Args.CompilerExecutable <> '') or (EnvCompiler <> '');
+          end;
 
           bgPublish:
           begin

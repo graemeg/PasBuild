@@ -23,6 +23,7 @@ type
   TInitCommand = class(TBuildCommand)
   private
     FCompiler: string;
+    FCompilerChosen: Boolean;
     FMinimumCompilerVersion: string;
     function PromptUser(const APrompt, ADefault: string): string;
     procedure PromptCompiler();
@@ -62,6 +63,15 @@ type
       ADetected: its release version, without a pre-release suffix
       ('0.16.0-SNAPSHOT' gives '0.16.0'). }
     static function DefaultMinimumVersion(const ADetected: string): string;
+    { The compiler ('fpc' or 'blaise') init offers, given the active
+      compiler's kind (AActiveKind, as its backend names it) and whether it
+      was found.  One the user chose (AChosen: PASBUILD_COMPILER or
+      --compiler) is offered even when it is missing; otherwise the active
+      compiler when it is installed, else blaise. }
+    static function DefaultCompiler(AChosen: Boolean; const AActiveKind: string;
+      AActiveFound: Boolean): string;
+    { Whether PASBUILD_COMPILER or --compiler chose the active compiler. }
+    property CompilerChosen: Boolean read FCompilerChosen write FCompilerChosen;
     property Compiler: string read FCompiler write FCompiler;
     property MinimumCompilerVersion: string read FMinimumCompilerVersion write FMinimumCompilerVersion;
   end;
@@ -162,20 +172,30 @@ end;
 
 { Asks which compiler the project targets and its oldest supported
   version, offering the compiler this run resolved and its version. }
+static function TInitCommand.DefaultCompiler(AChosen: Boolean;
+  const AActiveKind: string; AActiveFound: Boolean): string;
+begin
+  Result := LowerCase(AActiveKind);
+  if (Result <> 'fpc') and (Result <> 'blaise') then
+    Result := 'fpc';
+  if not AChosen and not AActiveFound then
+    Result := 'blaise';
+end;
+
 procedure TInitCommand.PromptCompiler();
 var
-  Detected, Answer: string;
+  Active, Answer: string;
 begin
-  Detected := TUtils.DetectCompilerName();
-  if (Detected <> 'fpc') and (Detected <> 'blaise') then
-    Detected := 'fpc';
+  Active := LowerCase(TUtils.DetectCompilerName());
   repeat
-    Answer := LowerCase(Trim(PromptUser('Compiler (fpc/blaise)', Detected)));
+    Answer := LowerCase(Trim(PromptUser('Compiler (fpc/blaise)',
+      DefaultCompiler(FCompilerChosen, Active, TUtils.GetCompilerBackend().Found))));
     if (Answer <> 'fpc') and (Answer <> 'blaise') then
       TUtils.LogError('Please answer fpc or blaise');
   until (Answer = 'fpc') or (Answer = 'blaise');
   FCompiler := Answer;
-  if FCompiler = Detected then
+  { the version of the compiler at hand, when that is the one chosen }
+  if (FCompiler = Active) and TUtils.GetCompilerBackend().Found then
     FMinimumCompilerVersion := DefaultMinimumVersion(TUtils.DetectCompilerVersion())
   else
     FMinimumCompilerVersion := '';
