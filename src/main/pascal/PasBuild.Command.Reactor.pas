@@ -15,7 +15,7 @@ interface
 uses
   DateUtils,
   StrUtils,
-  Classes, SysUtils,
+  Classes, SysUtils, Generics.Collections, IO.Process,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Command.Clean,
@@ -24,6 +24,7 @@ uses
   PasBuild.Command.Package,
   PasBuild.Command.Install,
   PasBuild.Dependencies,
+  PasBuild.Reactor.Parallel,
   PasBuild.Utils;
 
 type
@@ -45,7 +46,17 @@ type
     FModulesSkipped: Int;
     FSelectedModule: string;  // Empty = all modules, otherwise build only this module + dependencies
     FResults: TList<TModuleResult>;  { Per-module build results for reactor summary }
+    FThreads: Int;             { Modules built at once; 1 = in this process, one after another }
+    FReactorChild: Boolean;    { Build only FSelectedModule, for a parallel reactor's child }
+    FChildExecutable: string;  { The pasbuild a parallel build runs for each module }
+    FChildArgs: TStringList;   { Options every child gets (profiles, -f, compiler, ...) }
+    FChildEnvironment: TStringList;  { NAME=VALUE overrides for the children's environment }
     procedure AddResult(const AName: string; AStatus: TModuleStatus; AElapsedSecs: Float64);
+    function ExecuteParallel(BuildOrder: TList<TModuleInfo>): Int;
+    function ResolveExternalDependencies(AModule: TModuleInfo): Boolean;
+    function StartChild(AModule: TModuleInfo): TSubprocess;
+    procedure RecordResult(AFinished: TDictionary<string, TModuleResult>;
+      const AName: string; AStatus: TModuleStatus; ASecs: Float64);
     procedure DisplayDependencyGraph;
     procedure FilterBuildOrderForSelectedModule(BuildOrder: TList<TModuleInfo>);
     procedure PrintReactorSummary(ATotalSecs: Float64);
@@ -65,11 +76,27 @@ type
     property ModulesFailed: Int read FModulesFailed;
     property ModulesSkipped: Int read FModulesSkipped;
     property SelectedModule: string read FSelectedModule write FSelectedModule;
+    { How many modules are built at once (-T, <threads>).  Above 1 each
+      module is built by a child pasbuild (ChildExecutable, with ChildArgs),
+      started once every module it depends on has been built. }
+    property Threads: Int read FThreads write FThreads;
+    property ReactorChild: Boolean read FReactorChild write FReactorChild;
+    property ChildExecutable: string read FChildExecutable write FChildExecutable;
+    property ChildArgs: TStringList read FChildArgs;
+    property ChildEnvironment: TStringList read FChildEnvironment;
   end;
 
 implementation
 
 type
+  { A module a parallel build is running in a child pasbuild }
+  TRunningModule = class
+  public
+    Module: TModuleInfo;
+    Process: TSubprocess;
+    Output: TStringBuilder;
+    StartMs: Int64;
+  end;
 
 { TReactorCommand }
 
@@ -84,6 +111,11 @@ begin
   FModulesFailed := 0;
   FModulesSkipped := 0;
   FResults := TList<TModuleResult>.Create();
+  FThreads := 1;
+  FReactorChild := False;
+  FChildExecutable := '';
+  FChildArgs := TStringList.Create();
+  FChildEnvironment := TStringList.Create();
 end;
 
 procedure TReactorCommand.AddResult(const AName: string; AStatus: TModuleStatus; AElapsedSecs: Float64);
@@ -193,6 +225,13 @@ begin
       FilterBuildOrderForSelectedModule(BuildOrder);
     end;
 
+    { A parallel build's child builds only its module: the parent has
+      already built every module it depends on }
+    if FReactorChild then
+      for I := BuildOrder.Count - 1 downto 0 do
+        if not SameText(TModuleInfo(BuildOrder[I]).Name, FSelectedModule) then
+          BuildOrder.Delete(I);
+
     ModuleCount := BuildOrder.Count;
 
     if ModuleCount = 0 then
@@ -202,19 +241,26 @@ begin
       Exit(1);
     end;
 
+    { Several modules at once: each in a child pasbuild }
+    if (FThreads > 1) and not FReactorChild then
+      Exit(ExecuteParallel(BuildOrder));
+
     { Print reactor build order }
-    TUtils.LogSeparator();
-    if FSelectedModule <> '' then
-      TUtils.LogInfo('Reactor Build Order (selected: ' + FSelectedModule + '):')
-    else
-      TUtils.LogInfo('Reactor Build Order:');
-    TUtils.LogInfo('');
-    for I := 0 to BuildOrder.Count - 1 do
+    if not FReactorChild then
     begin
-      Module := TModuleInfo(BuildOrder[I]);
-      TUtils.LogInfo(Module.Name);
+      TUtils.LogSeparator();
+      if FSelectedModule <> '' then
+        TUtils.LogInfo('Reactor Build Order (selected: ' + FSelectedModule + '):')
+      else
+        TUtils.LogInfo('Reactor Build Order:');
+      TUtils.LogInfo('');
+      for I := 0 to BuildOrder.Count - 1 do
+      begin
+        Module := TModuleInfo(BuildOrder[I]);
+        TUtils.LogInfo(Module.Name);
+      end;
+      TUtils.LogSeparator();
     end;
-    TUtils.LogSeparator();
 
     { Display dependency graph in verbose mode }
     if FVerbose then
@@ -231,11 +277,14 @@ begin
     begin
       Module := TModuleInfo(BuildOrder[I]);
 
-      { Print Maven-style module header }
-      TUtils.LogInfo('');
-      TUtils.LogSeparator();
-      TUtils.LogInfo('Building ' + Module.Name + ' [' + IntToStr(I + 1) + '/' + IntToStr(ModuleCount) + ']');
-      TUtils.LogSeparator();
+      { Print Maven-style module header (a child's parent prints it) }
+      if not FReactorChild then
+      begin
+        TUtils.LogInfo('');
+        TUtils.LogSeparator();
+        TUtils.LogInfo('Building ' + Module.Name + ' [' + IntToStr(I + 1) + '/' + IntToStr(ModuleCount) + ']');
+        TUtils.LogSeparator();
+      end;
 
       { Record module build start time }
       ModuleStartTime := InstantNow().ToUnixMillis();
@@ -360,9 +409,12 @@ begin
               ElapsedSecs := (InstantNow().ToUnixMillis() - ModuleStartTime) / 1000.0;
               Inc(FModulesBuilt);
               AddResult(Module.Name, msSuccess, ElapsedSecs);
-              TUtils.LogSeparator();
-              TUtils.LogInfo(Format('BUILD SUCCESS [%7.3f s]', [ElapsedSecs]));
-              TUtils.LogSeparator();
+              if not FReactorChild then
+              begin
+                TUtils.LogSeparator();
+                TUtils.LogInfo(Format('BUILD SUCCESS [%7.3f s]', [ElapsedSecs]));
+                TUtils.LogSeparator();
+              end;
             end
             else
             begin
@@ -370,9 +422,12 @@ begin
               Inc(FModulesFailed);
               Result := 1;
               AddResult(Module.Name, msFailure, ElapsedSecs);
-              TUtils.LogSeparator();
-              TUtils.LogInfo(Format('BUILD FAILURE [%7.3f s]', [ElapsedSecs]));
-              TUtils.LogSeparator();
+              if not FReactorChild then
+              begin
+                TUtils.LogSeparator();
+                TUtils.LogInfo(Format('BUILD FAILURE [%7.3f s]', [ElapsedSecs]));
+                TUtils.LogSeparator();
+              end;
               { Stop reactor build on first failure (fail-fast) }
               Break;
             end;
@@ -394,7 +449,8 @@ begin
     end;
 
     { Print reactor summary }
-    PrintReactorSummary((InstantNow().ToUnixMillis() - OverallStartTime) / 1000.0);
+    if not FReactorChild then
+      PrintReactorSummary((InstantNow().ToUnixMillis() - OverallStartTime) / 1000.0);
 
     if FModulesFailed > 0 then
       Result := 1;
@@ -402,6 +458,227 @@ begin
   finally
     BuildOrder.Free();
   end;
+end;
+
+{ Resolve AModule's <dependencies> from the repositories.  A parallel build
+  does this for every module before it starts any, so two children never
+  fetch the same package into the local repository at once. }
+function TReactorCommand.ResolveExternalDependencies(AModule: TModuleInfo): Boolean;
+var
+  DepResolver: TDependencyResolver;
+begin
+  Result := True;
+  if (AModule.Config = nil) or (AModule.Config.Dependencies.Count = 0) then
+    Exit;
+  DepResolver := TDependencyResolver.CreateConfigured(AModule.Config.Repositories);
+  try
+    DepResolver.Verbose := FVerbose;
+    DepResolver.ResolveDependencies(AModule.Config);
+  except
+    on E: EDependencyError do
+    begin
+      TUtils.LogError(E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
+{ A child pasbuild building AModule alone: the goal, the options every
+  child gets, and -m with --reactor-child.  It runs in the aggregator's
+  directory, with its output (stdout and stderr) read by the caller. }
+function TReactorCommand.StartChild(AModule: TModuleInfo): TSubprocess;
+var
+  I, Eq: Int;
+begin
+  Result := TSubprocess.Create(FChildExecutable);
+  Result.Args.Add(FGoalName);
+  for I := 0 to FChildArgs.Count - 1 do
+    Result.Args.Add(FChildArgs[I]);
+  Result.Args.Add('-m');
+  Result.Args.Add(AModule.Name);
+  Result.Args.Add('--reactor-child');
+  Result.WorkingDirectory := TUtils.CurrentDir();
+  for I := 0 to FChildEnvironment.Count - 1 do
+  begin
+    Eq := Pos('=', FChildEnvironment[I]);
+    if Eq > 0 then
+      Result.Environment[Copy(FChildEnvironment[I], 0, Eq)] :=
+        Copy(FChildEnvironment[I], Eq + 1, Length(FChildEnvironment[I]) - Eq - 1);
+  end;
+  Result.Start();
+end;
+
+{ A parallel build's result for module AName, kept in AFinished until the
+  summary puts them in build order }
+procedure TReactorCommand.RecordResult(AFinished: TDictionary<string, TModuleResult>;
+  const AName: string; AStatus: TModuleStatus; ASecs: Float64);
+var
+  MR: TModuleResult;
+begin
+  MR.Name := AName;
+  MR.Status := AStatus;
+  MR.ElapsedSecs := ASecs;
+  AFinished[AName] := MR;
+  case AStatus of
+    msSuccess: Inc(FModulesBuilt);
+    msFailure: Inc(FModulesFailed);
+    msSkipped: Inc(FModulesSkipped);
+  end;
+end;
+
+{ Build the modules of BuildOrder FThreads at a time, each in a child
+  pasbuild started once every module it depends on has been built.  A
+  module's output is held until it finishes and then printed as one block,
+  so modules never interleave.  The first failure starts no further module
+  (the running ones finish); the modules never started are SKIPPED. }
+function TReactorCommand.ExecuteParallel(BuildOrder: TList<TModuleInfo>): Int;
+var
+  Scheduler: TReactorScheduler;
+  Running: TList<TRunningModule>;
+  Finished: TDictionary<string, TModuleResult>;
+  Module: TModuleInfo;
+  R: TRunningModule;
+  Res: TModuleResult;
+  NotStarted: TStringList;
+  I, Done, Total, ExitCode: Int;
+  Name, OutText, ErrText: string;
+  OverallStartTime: Int64;
+  Activity, Open, Ok: Boolean;
+  ElapsedSecs: Float64;
+
+begin
+  Result := 0;
+  OverallStartTime := InstantNow().ToUnixMillis();
+  Scheduler := TReactorScheduler.Create();
+  Running := TList<TRunningModule>.Create();
+  Finished := TDictionary<string, TModuleResult>.Create();
+
+  TUtils.LogSeparator();
+  TUtils.LogInfo(Format('Reactor Build Order (%d modules, %d at a time):',
+    [BuildOrder.Count, FThreads]));
+  TUtils.LogInfo('');
+  for I := 0 to BuildOrder.Count - 1 do
+    TUtils.LogInfo(TModuleInfo(BuildOrder[I]).Name);
+  TUtils.LogSeparator();
+  if FVerbose then
+    DisplayDependencyGraph();
+
+  { What needs no child: aggregators, applications under install, modules
+    without a config; and every external dependency, fetched up front }
+  Ok := True;
+  for I := 0 to BuildOrder.Count - 1 do
+  begin
+    Module := TModuleInfo(BuildOrder[I]);
+    if (Module.Config <> nil) and (Module.Config.BuildConfig.ProjectType = ptPom) then
+      RecordResult(Finished, Module.Name, msSkipped, 0)
+    else if Module.Config = nil then
+    begin
+      TUtils.LogError('Module config not loaded: ' + Module.Name);
+      RecordResult(Finished, Module.Name, msFailure, 0);
+      Ok := False;
+    end
+    else if (FGoalName = 'install') and
+            (Module.Config.BuildConfig.ProjectType = ptApplication) then
+      RecordResult(Finished, Module.Name, msSkipped, 0)
+    else if not ResolveExternalDependencies(Module) then
+    begin
+      RecordResult(Finished, Module.Name, msFailure, 0);
+      Ok := False;
+    end
+    else
+      Scheduler.AddModule(Module.Name, Module.Dependencies);
+  end;
+
+  Total := Scheduler.ModuleCount();
+  Done := 0;
+  { A module that failed before the build started stops it, as the first
+    failure of a serial build does }
+  if not Ok then
+    Scheduler.Stop();
+
+  while not Scheduler.IsDone() do
+  begin
+    { Start every module that is ready, up to FThreads at once }
+    while (Running.Count < FThreads) and Scheduler.TakeNext(Name) do
+    begin
+      Module := FRegistry.FindModuleByName(Name);
+      R := TRunningModule.Create();
+      R.Module := Module;
+      R.Output := TStringBuilder.Create();
+      R.StartMs := InstantNow().ToUnixMillis();
+      try
+        R.Process := StartChild(Module);
+        Running.Add(R);
+      except
+        on E: Exception do
+        begin
+          TUtils.LogError('Cannot start a build of ' + Name + ': ' + E.Message);
+          RecordResult(Finished, Name, msFailure, 0);
+          Scheduler.Finish(Name, False);
+        end;
+      end;
+    end;
+
+    { Collect output; a module whose pipes have closed has finished }
+    Activity := False;
+    for I := Running.Count - 1 downto 0 do
+    begin
+      R := Running[I];
+      repeat
+        Open := R.Process.Read(0, OutText, ErrText);
+        if (OutText <> '') or (ErrText <> '') then
+        begin
+          R.Output.Append(OutText);
+          R.Output.Append(ErrText);
+          Activity := True;
+        end;
+      until (not Open) or ((OutText = '') and (ErrText = ''));
+      if Open then
+        Continue;
+
+      ExitCode := R.Process.WaitForExit();
+      ElapsedSecs := (InstantNow().ToUnixMillis() - R.StartMs) / 1000.0;
+      Inc(Done);
+      TUtils.LogInfo('');
+      TUtils.LogSeparator();
+      TUtils.LogInfo('Building ' + R.Module.Name + ' [' + IntToStr(Done) + '/' +
+        IntToStr(Total) + ']');
+      TUtils.LogSeparator();
+      Write(R.Output.ToString());
+      TUtils.LogSeparator();
+      if ExitCode = 0 then
+      begin
+        RecordResult(Finished, R.Module.Name, msSuccess, ElapsedSecs);
+        TUtils.LogInfo(Format('BUILD SUCCESS [%7.3f s]', [ElapsedSecs]));
+      end
+      else
+      begin
+        RecordResult(Finished, R.Module.Name, msFailure, ElapsedSecs);
+        TUtils.LogInfo(Format('BUILD FAILURE [%7.3f s]', [ElapsedSecs]));
+      end;
+      TUtils.LogSeparator();
+      Scheduler.Finish(R.Module.Name, ExitCode = 0);
+      Running.Delete(I);
+      Activity := True;
+    end;
+
+    if not Activity then
+      Sleep(10);
+  end;
+
+  NotStarted := Scheduler.NotStarted();
+  for I := 0 to NotStarted.Count - 1 do
+    RecordResult(Finished, NotStarted[I], msSkipped, 0);
+
+  { The summary lists the modules in build order }
+  for I := 0 to BuildOrder.Count - 1 do
+    if Finished.TryGetValue(TModuleInfo(BuildOrder[I]).Name, Res) then
+      FResults.Add(Res);
+
+  PrintReactorSummary((InstantNow().ToUnixMillis() - OverallStartTime) / 1000.0);
+
+  if FModulesFailed > 0 then
+    Result := 1;
 end;
 
 procedure TReactorCommand.PrintReactorSummary(ATotalSecs: Float64);

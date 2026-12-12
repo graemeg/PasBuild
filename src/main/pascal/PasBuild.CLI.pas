@@ -46,6 +46,8 @@ type
     ShowLicense: Boolean;
     Verbose: Boolean;
     ColorMode: TColorMode;  // --color=auto|always|never (default: auto)
+    Threads: string;  // -T/--threads: modules built at once (N or xC; '' = project.xml or serial)
+    ReactorChild: Boolean;  // Internal: one module of a parallel reactor build, run by the reactor
     ErrorMessage: string;
   end;
 
@@ -69,6 +71,7 @@ implementation
 
 uses
   PasBuild.Utils,
+  PasBuild.Reactor.Parallel,
   PasBuild.Plugin;
 
 const
@@ -174,6 +177,7 @@ var
   Arg, Name, InlineValue, Value: string;
   HasInline, CompilerFound: Boolean;
   Mode: TColorMode;
+  ThreadCount: Int;
 begin
   // Initialize result
   Result.Goal := bgUnknown;
@@ -195,6 +199,8 @@ begin
   Result.ShowLicense := False;
   Result.Verbose := False;
   Result.ColorMode := cmAuto;
+  Result.Threads := '';  // Default: <threads> in project.xml, else serial
+  Result.ReactorChild := False;
   Result.ErrorMessage := '';
 
   // Pre-pass: extract --compiler (or deprecated --fpc) and --color from
@@ -297,6 +303,17 @@ begin
       end;
       Result.SelectedModule := Value;
     end
+    // Modules built at once in a multi-module build (Maven's -T)
+    else if (Name = '-T') or (Name = '--threads') then
+    begin
+      if not (TakeOptionValue(AArgs, I, InlineValue, HasInline, Value) and
+        ParseThreadSpec(Value, 1, ThreadCount)) then
+      begin
+        Result.ErrorMessage := 'Option -T/--threads requires a whole number (4) or a multiple of the CPU cores (0.5C)';
+        Exit;
+      end;
+      Result.Threads := Value;
+    end
     // Source archive URL for publish goal
     else if Name = '--archive-url' then
     begin
@@ -362,7 +379,8 @@ begin
     // Flags: a value after '=' is a mistake, not something to ignore
     else if (Name = '-v') or (Name = '--verbose') or (Name = '--all') or
       (Name = '--no-incremental') or (Name = '--offline') or
-      (Name = '--force-fetch') or (Name = '--dry-run') then
+      (Name = '--force-fetch') or (Name = '--dry-run') or
+      (Name = '--reactor-child') then
     begin
       if HasInline then
       begin
@@ -379,6 +397,8 @@ begin
         Result.OfflineMode := True
       else if Name = '--force-fetch' then
         Result.ForceFetch := True
+      else if Name = '--reactor-child' then
+        Result.ReactorChild := True  // internal: run by a parallel reactor build
       else
         Result.DryRun := True;
     end
@@ -434,6 +454,7 @@ begin
   WriteLn('  --profile <id>               Activate build profile (same as -p)');
   WriteLn('  -m <module>, --module        Build specific module in multi-module project');
   WriteLn('  --all                        Build all modules, including those with activeByDefault=false');
+  WriteLn('  -T <N|xC>, --threads         Build N modules at once, or x per CPU core (0.5C); overrides <threads>');
   WriteLn('  --no-incremental             Disable incremental compilation (Blaise only; ignored by FPC)');
   WriteLn('  -f <file>, --file <file>     Use alternate project file (default: project.xml)');
   WriteLn('  --compiler <path>            Use custom Pascal compiler (default: fpc)');
@@ -463,6 +484,7 @@ begin
   WriteLn('  pasbuild compile -f ../../project.xml  # Build from a subdirectory');
   WriteLn('  pasbuild compile -m mymodule          # Build specific module (multi-module)');
   WriteLn('  pasbuild compile --all                # Build all modules (including inactive)');
+  WriteLn('  pasbuild compile -T 0.5C              # Build modules in parallel, half the CPU cores');
   WriteLn('  pasbuild dependency-tree              # Show full project dependency tree');
   WriteLn('  pasbuild dependency-tree -m mymodule  # Show dependencies for one module');
   WriteLn('  pasbuild resolve -p unix,debug        # Output resolved build config as JSON');

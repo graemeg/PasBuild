@@ -53,6 +53,7 @@ implementation
 
 uses
   Generics.Collections, Xml.Reader, Text.Regex,
+  PasBuild.Reactor.Parallel,
   PasBuild.Utils;
 
 { The trimmed text of AElement, '' for nil or whitespace only. }
@@ -136,6 +137,7 @@ static procedure TConfigLoader.ParseBuildSection(ABuildNode: TXMLElement; AConfi
 var
   ProjectTypeStr: string;
   PackagingStr: string;
+  ThreadCount: Int;
 begin
   if ABuildNode = nil then
     raise EProjectConfigError.Create('Missing required <build> section');
@@ -160,6 +162,14 @@ begin
   AConfig.BuildConfig.OutputDirectory := GetNodeText(ABuildNode, 'outputDirectory', 'target');
   AConfig.BuildConfig.ExecutableName := GetNodeText(ABuildNode, 'executableName');
   AConfig.BuildConfig.SourceDirectory := GetNodeText(ABuildNode, 'sourceDirectory', 'src/main/pascal');
+
+  // Aggregator only: modules built at once (checked in ValidatePackagingRules)
+  AConfig.BuildConfig.Threads := Trim(GetNodeText(ABuildNode, 'threads'));
+  if (AConfig.BuildConfig.Threads <> '') and
+     not ParseThreadSpec(AConfig.BuildConfig.Threads, 1, ThreadCount) then
+    raise EProjectConfigError.CreateFmt(
+      'Invalid <threads>: %s (expected a whole number such as 4, or a multiple of the CPU cores such as 0.5C)',
+      [AConfig.BuildConfig.Threads]);
 
   // Parse manualUnitPaths flag (default: false = auto-scan enabled)
   AConfig.BuildConfig.ManualUnitPaths := LowerCase(GetNodeText(ABuildNode, 'manualUnitPaths', 'false')) = 'true';
@@ -494,6 +504,9 @@ static procedure TConfigLoader.ValidatePackagingRules(AConfig: TProjectConfig);
 begin
   if AConfig = nil then
     raise EProjectConfigError.Create('Config object is nil');
+
+  if (AConfig.BuildConfig.ProjectType <> ptPom) and (AConfig.BuildConfig.Threads <> '') then
+    raise EProjectConfigError.Create('<threads> applies only to an aggregator (packaging=pom): it sets how many of its modules are built at once');
 
   case AConfig.BuildConfig.ProjectType of
     ptPom:

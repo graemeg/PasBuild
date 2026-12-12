@@ -30,6 +30,7 @@ uses
   PasBuild.Command.Publish,
   PasBuild.Command.Init,
   PasBuild.Command.Reactor,
+  PasBuild.Reactor.Parallel,
   PasBuild.Command.DependencyTree,
   PasBuild.Command.Resolve,
   PasBuild.ModuleDiscovery,
@@ -55,6 +56,7 @@ var
   CompilerPath: string;
   EnvCompiler: string;
   DeclaredCompilerPath, DeclaredKind: string;
+  SelfExe: string;
 
 { The kind of compiler AExecutable is ('fpc' or 'blaise'), for the choice
   a project's <compilers> makes. }
@@ -82,10 +84,68 @@ begin
     Result := ExpandFileName(Result);
 end;
 
+{ AReactor builds the modules -T (else <threads>) gives at once.  Above
+  one, every module is built by a child of this pasbuild, which gets the
+  options of this run: the project file, profiles, compiler, colour. }
+procedure ConfigureReactor(AReactor: TReactorCommand);
+var
+  Profiles: string;
+  I: Int;
+begin
+  AReactor.ReactorChild := Args.ReactorChild;
+  if Args.ReactorChild then
+    Exit;
+  AReactor.Threads := ResolveThreadCount(Args.Threads, Config.BuildConfig.Threads, CpuCount());
+  if AReactor.Threads <= 1 then
+    Exit;
+
+  AReactor.ChildExecutable := SelfExe;
+  AReactor.ChildArgs.Add('-f');
+  AReactor.ChildArgs.Add(ExpandFileName(Args.ProjectFile));
+  if Args.ProfileIds.Count > 0 then
+  begin
+    Profiles := '';
+    for I := 0 to Args.ProfileIds.Count - 1 do
+    begin
+      if I > 0 then
+        Profiles := Profiles + ',';
+      Profiles := Profiles + Args.ProfileIds[I];
+    end;
+    AReactor.ChildArgs.Add('-p');
+    AReactor.ChildArgs.Add(Profiles);
+  end;
+  if Args.CompilerExecutable <> '' then
+  begin
+    AReactor.ChildArgs.Add('--compiler');
+    AReactor.ChildArgs.Add(CompilerPath);
+  end;
+  if Args.NoIncremental then
+    AReactor.ChildArgs.Add('--no-incremental');
+  if Args.OfflineMode then
+    AReactor.ChildArgs.Add('--offline');
+  if Args.ForceFetch then
+    AReactor.ChildArgs.Add('--force-fetch');
+  if Args.Verbose then
+    AReactor.ChildArgs.Add('-v');
+  { A child writes into a pipe: it colours its output as this run would }
+  AReactor.ChildArgs.Add('--color');
+  if ShouldColor(GetColorMode(), StdOutIsConsole(), GetEnvironmentVariable('NO_COLOR')) then
+    AReactor.ChildArgs.Add('always')
+  else
+    AReactor.ChildArgs.Add('never');
+  { The environment's compiler, made absolute, as the children start in
+    the aggregator's directory }
+  if EnvCompiler <> '' then
+    AReactor.ChildEnvironment.Add('PASBUILD_COMPILER=' + EnvCompiler);
+end;
+
 { The whole run; its result is the process exit code. }
 function RunPasBuild(): Int;
 begin
   Result := 0;
+  // This pasbuild, for a parallel build's children: resolved before any
+  // change of directory, as argv[0] may be relative
+  SelfExe := TUtils.GetSelfExePath();
   // Parse command line arguments
   Args := TArgumentParser.ParseArguments();
   SetColorMode(Args.ColorMode);
@@ -93,7 +153,8 @@ begin
   // Suppress informational output for machine-consumable commands
   TUtils.QuietMode := Args.Goal = bgResolve;
 
-  if not TUtils.QuietMode then
+  // A parallel build's child: the parent has said all of this already
+  if (not TUtils.QuietMode) and (not Args.ReactorChild) then
     TUtils.LogInfo('PasBuild ' + PASBUILD_VERSION + ' - Born ' + PASBUILD_BUILD_DATE + '. Raised by Graeme Geldenhuys.');
 
 
@@ -116,7 +177,8 @@ begin
       Args.CompilerExecutable, EnvCompiler, nil, nil, @KindOfExecutable));
     TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(CompilerPath));
     TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
-    TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath, ''));
+    if not Args.ReactorChild then
+      TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath, ''));
   end;
 
   // Handle help
@@ -280,8 +342,9 @@ begin
         TUtils.SetCompilerBackend(TCompilerBackendFactory.CreateFromExecutable(
           CompilerPath, DeclaredKind));
         TUtils.GetCompilerBackend().NoIncremental := Args.NoIncremental;
-        TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath,
-          ', as project.xml declares'));
+        if not Args.ReactorChild then
+          TUtils.LogInfo('Compiler: ' + CompilerDescription(CompilerPath,
+            ', as project.xml declares'));
       end;
     end;
 
@@ -513,7 +576,15 @@ begin
       begin
         try
           Command.Verbose := Args.Verbose;
-          Result := Executor.Execute(Command);
+          if Command is TReactorCommand then
+            ConfigureReactor(TReactorCommand(Command));
+          // A parallel build's child runs its one module without the
+          // executor's 'Executing goal: reactor-...' line (a reactor has no
+          // goals to run first)
+          if Args.ReactorChild and (Command is TReactorCommand) then
+            Result := Command.Execute()
+          else
+            Result := Executor.Execute(Command);
         finally
           Command.Free();
         end;

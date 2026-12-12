@@ -50,7 +50,8 @@ uses
   PasBuild.Test.Init,
   PasBuild.Test.CLI,
   PasBuild.Test.UnknownProfiles,
-  PasBuild.Test.Command.Install;
+  PasBuild.Test.Command.Install,
+  PasBuild.Test.Reactor.Parallel;
 
 
 

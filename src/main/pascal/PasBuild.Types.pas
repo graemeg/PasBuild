@@ -93,6 +93,7 @@ type
     FResolvedModulePaths: TStringList;  // Artifact paths from module dependencies
     FResolvedModuleSourcePaths: TStringList;  // Source directories of module dependencies
     FBootstrapExclude: TStringList;     // Unit names excluded from bootstrap uses clause
+    FThreads: string;                   // Aggregator only: modules built at once (N or xC; '' = serial)
   public
     constructor Create;
 
@@ -110,6 +111,9 @@ type
     { Used by backends that compile dependencies from source (Blaise) }
     property ResolvedModuleSourcePaths: TStringList read FResolvedModuleSourcePaths;
     property BootstrapExclude: TStringList read FBootstrapExclude;
+    { Aggregator only: how many modules the reactor builds at once, as
+      -T takes it (N, or xC for x times the CPU cores); '' = one at a time }
+    property Threads: string read FThreads write FThreads;
   end;
 
   { TTestConfig - Test configuration section }

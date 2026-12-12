@@ -756,6 +756,41 @@ pasbuild dependency-tree      # Show dependency graph without compiling
 pasbuild dependency-tree -m demo1  # Show only demo1's dependencies
 ----
 
+**Parallel module builds:**
+
+By default the reactor builds one module at a time.  With `-T` it builds
+several at once: each module starts as soon as every module it depends on
+has been built, so independent modules (examples, tools) compile side by
+side.  The value is a number of modules, or a multiple of the CPU cores
+written with a `C` suffix, as Maven's `-T` takes it:
+
+[source,shell]
+----
+pasbuild compile -T 4         # Four modules at once
+pasbuild compile -T 0.5C      # Half the CPU cores (rounded down, at least one)
+pasbuild compile -T 1         # One at a time, overriding <threads>
+----
+
+An aggregator can make this its default with `<threads>` in its `<build>`
+section; `-T` on the command line wins over it.  `<threads>` is accepted
+only in an aggregator (`packaging=pom`).
+
+[source,xml]
+----
+<build>
+  <packaging>pom</packaging>
+  <threads>0.5C</threads>
+</build>
+----
+
+Each module of a parallel build runs in its own `pasbuild` process.  Its
+output is held until the module finishes and then printed as one block,
+so the output of different modules never interleaves.  The first failure
+starts no further module: the running ones finish, and the modules not yet
+started are reported as `SKIPPED` in the reactor summary.  External
+`<dependencies>` are resolved for every module before the first one
+starts, so two modules never fetch the same package at once.
+
 **For detailed multi-module documentation**, see link:multi-module-tutorial.adoc[Multi-Module Tutorial].
 
 === Dependency Management
@@ -2395,6 +2430,7 @@ pasbuild publish                  # Submit library manifests to a package regist
 --profile <profile-id>            # Activate build profile (long form)
 -m <module>, --module <module>    # Build a specific module (multi-module projects)
 --all                             # Build all modules, including activeByDefault=false
+-T <N|xC>, --threads <N|xC>       # Build N modules at once, or x per CPU core (0.5C); overrides <threads>
 -f <file>, --file <file>          # Use alternate project file (default: project.xml)
 --compiler <path>                 # Use custom Pascal compiler (or set PASBUILD_COMPILER env var)
 --no-incremental                  # Disable incremental compilation (Blaise only)
