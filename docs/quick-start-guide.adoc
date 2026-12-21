@@ -16,7 +16,7 @@ PasBuild needs one compiler to build it and one (the same, or another) to
 build your projects:
 
 * *Building PasBuild* from source needs the
-  https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later.
+  https://github.com/graemeg/blaise[Blaise] compiler, 0.17.0 or later.
   PasBuild is written in Blaise.  Prebuilt PasBuild binaries are on the
   https://github.com/graemeg/pasbuild/releases[Releases] page.
 * *Building your projects* needs FPC 3.2.2 or later, or Blaise 0.16.0 or

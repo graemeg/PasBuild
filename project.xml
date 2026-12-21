@@ -29,7 +29,7 @@
   <compilers>
     <compiler>
       <name>blaise</name>
-      <minimumVersion>0.16.0</minimumVersion>
+      <minimumVersion>0.17.0</minimumVersion>
     </compiler>
   </compilers>
 

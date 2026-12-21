@@ -9,8 +9,7 @@ a goal-based lifecycle.  It still builds FPC projects: only PasBuild itself
 needs Blaise.
 
 - **Language**: Blaise (0-based UTF-8 strings, ARC, `static` members; see the
-  Blaise repository's `docs/language-rationale.adoc`).  Minimum Blaise 0.16.0
-  (or a `master` build carrying `IsTerminal`, `ReadLn` and the JSON typed accessors)
+  Blaise repository's `docs/language-rationale.adoc`).  Minimum Blaise 0.17.0
 - **Testing**: `blaise.testing` (`TestRunner.pas`, `<framework>blaise</framework>`)
 - **License**: BSD-3-Clause
 - **Author**: Graeme Geldenhuys

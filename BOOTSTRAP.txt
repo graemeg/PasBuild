@@ -12,7 +12,7 @@ needs Blaise.)
 Prerequisites
 -------------
 
-- The Blaise compiler, 0.16.0 or later, with its RTL and standard library
+- The Blaise compiler, 0.17.0 or later, with its RTL and standard library
   sources configured (blaise.cfg).  The release archives at
   https://github.com/graemeg/blaise/releases include both and a blaise.cfg.
 - Verify the installation (the first line names the version):
@@ -86,7 +86,7 @@ Troubleshooting
   described there.
 - An error naming a missing stdlib unit (IO.Files, Net.Http.Client, ...):
   blaise.cfg does not point at the Blaise standard library sources, or the
-  Blaise build is older than 0.16.0.
+  Blaise build is older than 0.17.0.
 - Run every step from the PasBuild source root; the output is in target/.
 
 

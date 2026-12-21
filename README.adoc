@@ -7,7 +7,7 @@
 
 A Maven-inspired build automation tool for Pascal projects.
 
-image:https://img.shields.io/badge/built%20with-Blaise%200.16+-blue.svg[Built with Blaise]
+image:https://img.shields.io/badge/built%20with-Blaise%200.17+-blue.svg[Built with Blaise]
 image:https://img.shields.io/badge/builds-FPC%20%7C%20Blaise-blue.svg[Builds FPC and Blaise projects]
 image:https://img.shields.io/badge/license-BSD--3--Clause-green.svg[License]
 
@@ -54,12 +54,21 @@ port to Blaise] records how it moved.)
 * ✅ Multi-module projects with dependency resolution
 * ✅ Topological build ordering with cycle detection
 * ✅ Module selection flag (-m) for selective builds
+* ✅ Parallel module builds (`-T 4`, `-T 0.5C`, or `<threads>` in an
+  aggregator): independent modules compile side by side
 * ✅ Cross-project dependencies via a local repository (`~/.pasbuild/repository`)
 * ✅ Remote dependencies from a package registry: downloaded, SHA-256 verified,
   built with your compiler and installed automatically
 * ✅ FPC and Blaise compiler support, with artifacts stored per compiler target
 * ✅ `<compilers>` in `project.xml` declares which compilers a project builds
   with, and chooses the compiler, so `--compiler` is rarely needed
+* ✅ Reproducible builds: `SOURCE_DATE_EPOCH` fixes every time written into
+  the build output (filtered resources, zip entries, install metadata)
+* ✅ External plugins (`pasbuild-<name>` executables) add goals that hook into
+  the lifecycle; `macos-bundle` packages an application as a macOS `.app`
+  (see `extras/plugins/`)
+* ✅ Coloured output, controlled with `--color=auto|always|never` and the
+  `NO_COLOR` convention
 
 **Platform Support:**
 
@@ -250,7 +259,7 @@ pasbuild package
 
 *To build PasBuild from source:*
 
-* The https://github.com/graemeg/blaise[Blaise] compiler, 0.16.0 or later
+* The https://github.com/graemeg/blaise[Blaise] compiler, 0.17.0 or later
   (see link:BOOTSTRAP.txt[BOOTSTRAP.txt]).  For a Windows `pasbuild.exe`,
   cross-compile with `--target windows-x86_64`.
 
