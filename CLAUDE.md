@@ -13,7 +13,7 @@ needs Blaise.
 - **Testing**: `blaise.testing` (`TestRunner.pas`, `<framework>blaise</framework>`)
 - **License**: BSD-3-Clause
 - **Author**: Graeme Geldenhuys
-- **Current version**: 1.12.0-SNAPSHOT (v1.11.1 released 2026-11-30)
+- **Current version**: 1.13.0-SNAPSHOT (v1.12.0 released 2026-12-21)
 
 ---
 
@@ -225,12 +225,13 @@ Child modules inherit `<version>` from the aggregator's `project.xml` when not e
 
 ---
 
-## Known State (as of 2026-11)
+## Known State (as of 2026-12)
 
-- Version: 1.12.0-SNAPSHOT (v1.11.1 released 2026-11-30; v1.11.0 on 2026-11-29)
+- Version: 1.13.0-SNAPSHOT (v1.12.0 released 2026-12-21; v1.11.1 on 2026-11-30)
+- Parallel module builds (`-T`, `<threads>`), SOURCE_DATE_EPOCH, `--color` (v1.12.0)
 - Multi-module support, local dependency management and Maven-style reactor output complete
 - Blaise compiler support with incremental compilation (`--unit-cache`)
-- Written in Blaise since 2026-11-28 (564 tests on macOS and Windows; builds and tests itself)
+- Written in Blaise since 2026-11-28 (668 tests on macOS; builds and tests itself)
 - Remote dependency management implemented (design: `docs/remote-dependency-management-design.adoc`):
   registry fetch/build pipeline, `--offline`, `--force-fetch`, `settings.xml`, `publish` goal
 - Central registry: https://github.com/graemeg/pasbuild-registry (first package: fpgui-framework 2.1.1)
