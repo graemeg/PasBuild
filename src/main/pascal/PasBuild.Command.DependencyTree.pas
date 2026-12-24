@@ -13,7 +13,7 @@ unit PasBuild.Command.DependencyTree;
 interface
 
 uses
-  Classes, SysUtils,
+  Generics.Collections, Classes, SysUtils,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Utils;

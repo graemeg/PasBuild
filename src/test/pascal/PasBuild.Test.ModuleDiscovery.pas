@@ -13,7 +13,7 @@ unit PasBuild.Test.ModuleDiscovery;
 interface
 
 uses
-  Classes, SysUtils, blaise.testing,
+  Generics.Collections, Classes, SysUtils, blaise.testing,
   PasBuild.Types,
   PasBuild.ModuleDiscovery,
   PasBuild.CLI;

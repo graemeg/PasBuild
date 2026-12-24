@@ -13,7 +13,7 @@ unit PasBuild.Command.Resolve;
 interface
 
 uses
-  Classes, SysUtils, Json.Types,
+  Generics.Collections, Classes, SysUtils, Json.Types,
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Dependencies,

@@ -13,7 +13,7 @@ unit PasBuild.Plugin;
 interface
 
 uses
-  Classes, SysUtils, StrUtils,
+  Generics.Collections, Classes, SysUtils, StrUtils,
   PasBuild.Types,
   PasBuild.CLI,
   PasBuild.Command;
