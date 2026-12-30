@@ -17,6 +17,7 @@ uses
   PasBuild.Types,
   PasBuild.Command,
   PasBuild.Utils,
+  PasBuild.UpToDate,
   PasBuild.Bootstrap;
 
 type
@@ -45,9 +46,21 @@ type
     static function WarningsIn(const AOutput: string): TStringList;
   end;
 
+{ The build stamp of a goal that runs ACommand on the files ASourceNames;
+  nil when every build has to compile.  An earlier stamp is then deleted, as
+  it is about a result that is being replaced. }
+function StampFor(const AStatusDir, ACommand, ASourceNames: string): TBuildStamp;
+{ Whether the compilation can be skipped; the log says so or, when AVerbose,
+  why not. }
+function IsUpToDate(AStamp: TBuildStamp; AVerbose: Boolean): Boolean;
+{ ACommand with the option that makes the compiler list its inputs. }
+function StartStamp(AStamp: TBuildStamp; const ACommand: string): string;
+
 implementation
 
 uses
+  StrUtils, IO.Files,
+  PasBuild.CLI,
   PasBuild.Command.ProcessResources,
   PasBuild.Compiler.Backend;
 
@@ -55,6 +68,56 @@ procedure AppendFlag(var ACmd: string; const AFlag: string);
 begin
   if AFlag <> '' then
     ACmd := ACmd + ' ' + AFlag;
+end;
+
+function StampFor(const AStatusDir, ACommand, ASourceNames: string): TBuildStamp;
+var
+  Compiler: string;
+begin
+  Result := nil;
+  if AStatusDir = '' then
+    Exit;
+  Result := TBuildStamp.Create(AStatusDir);
+  if (not TBuildStamp.SkipUpToDate) or
+     (TUtils.GetCompilerBackend().InputListFlag(Result.ListFile) = '') then
+  begin
+    Result.Forget();
+    Exit(nil);
+  end;
+  Compiler := TUtils.ExecutableOnPath(TUtils.GetCompilerBackend().Executable);
+  Result.Describe('the project directory', TUtils.CurrentDir());
+  Result.Describe('the version of PasBuild', PASBUILD_VERSION);
+  Result.Describe('the compiler', Compiler + #9 + IntToStr(FileSize(Compiler)) +
+    #9 + IntToStr(GetModifiedMillis(Compiler)));
+  Result.Describe('the command line', ACommand);
+  Result.Describe('the set of source files', ASourceNames);
+end;
+
+function IsUpToDate(AStamp: TBuildStamp; AVerbose: Boolean): Boolean;
+var
+  Reason: string;
+begin
+  Result := False;
+  if AStamp = nil then
+    Exit;
+  if TBuildStamp.Force then
+    Reason := '--force'
+  else
+    Reason := AStamp.ReasonToCompile();
+  Result := Reason = '';
+  if Result then
+    TUtils.LogInfo('Up to date, nothing to compile')
+  else if AVerbose then
+    TUtils.LogInfo('Compiling: ' + Reason);
+end;
+
+function StartStamp(AStamp: TBuildStamp; const ACommand: string): string;
+begin
+  Result := ACommand;
+  if AStamp = nil then
+    Exit;
+  AStamp.Starting();
+  AppendFlag(Result, TUtils.GetCompilerBackend().InputListFlag(AStamp.ListFile));
 end;
 
 { TCompileCommand }
@@ -296,7 +359,8 @@ var
   Profile: TProfile;
   StatusDir, LogFile: string;
   SourceFiles, IncludeFiles: TStringList;
-  Unsupported, Task, Warning: string;
+  Unsupported, Task, Warning, SourceNames: string;
+  Stamp: TBuildStamp;
 begin
   Result := 0;
   if CheckOnly() then
@@ -430,6 +494,7 @@ begin
     try
       TUtils.LogInfo('Found ' + IntToStr(SourceFiles.Count) + ' source file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputUnits.lst', SourceFiles);
+      SourceNames := SourceFiles.Text;
     finally
       SourceFiles.Free();
     end;
@@ -456,6 +521,15 @@ begin
 
   // Build compiler command
   Command := BuildCompilerCommand(MainSourcePath);
+
+  Stamp := nil;
+  if not CheckOnly() then
+  begin
+    Stamp := StampFor(StatusDir, Command, SourceNames);
+    if IsUpToDate(Stamp, FVerbose) then
+      Exit;
+    Command := StartStamp(Stamp, Command);
+  end;
 
   // Execute FPC (verbose mode shows full output, quiet mode logs to file)
   if FVerbose then
@@ -497,6 +571,9 @@ begin
         TUtils.LogError(Task + ' failed with exit code: ' + IntToStr(Result));
     end;
   end;
+
+  if (Stamp <> nil) and (Result = 0) then
+    Stamp.Finished();
 end;
 
 { TCheckCommand }

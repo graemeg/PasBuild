@@ -48,6 +48,7 @@ type
     function IncrementalFlag: string; override;
     function SkipLinkFlag: string; override;
     function CheckFlag: string; override;
+    function InputListFlag(const AFile: string): string; override;
     function CompilesDependenciesFromSource: Boolean; override;
   end;
 
@@ -209,6 +210,18 @@ begin
     Exit;
   if Pos(' --no-link ', Help) >= 0 then
     Result := '--no-link';
+end;
+
+function TBlaiseBackend.InputListFlag(const AFile: string): string;
+var
+  Help: string;
+begin
+  { As for --no-link.  --no-incremental asks for everything to be compiled. }
+  Result := '';
+  if NoIncremental or not GetHelp(Help) then
+    Exit;
+  if Pos(' --emit-deps ', Help) >= 0 then
+    Result := '--emit-deps ' + AFile;
 end;
 
 function TBlaiseBackend.CheckFlag: string;

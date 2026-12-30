@@ -58,6 +58,11 @@ type
       code (the check goal).  '' when the compiler has no such mode. }
     function CheckFlag: string; virtual;
 
+    { Flag that has the compiler list in AFile what it read, looked for and
+      wrote (see PasBuild.UpToDate).  '' when it cannot: every build then
+      compiles. }
+    function InputListFlag(const AFile: string): string; virtual;
+
     { Display name reported in version output and log messages. }
     function Name: string; virtual; abstract;
 
@@ -153,6 +158,11 @@ begin
 end;
 
 function TCompilerBackend.SkipLinkFlag: string;
+begin
+  Result := '';
+end;
+
+function TCompilerBackend.InputListFlag(const AFile: string): string;
 begin
   Result := '';
 end;

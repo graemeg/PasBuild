@@ -29,6 +29,7 @@ type
     procedure TestOnlyLongOptionsReachTheCompiler;
     procedure TestSkipLinkFlagNeedsACompilerThatHasIt;
     procedure TestNoIncrementalHasNoSkipLinkFlag;
+    procedure TestInputListFlagNeedsACompilerThatHasIt;
   end;
 
 implementation
@@ -180,6 +181,22 @@ begin
   B.Help := 'Blaise Compiler v0.18.0' + LineEnding + '  --no-link  x';
   B.NoIncremental := True;
   AssertEquals('', B.SkipLinkFlag());
+end;
+
+{ Likewise; and --no-incremental asks for a full build. }
+procedure TTestBlaiseBackendIdentity.TestInputListFlagNeedsACompilerThatHasIt;
+var
+  B: THelpBlaiseBackend;
+begin
+  B := THelpBlaiseBackend.Create('blaise');
+  B.Help := 'Blaise Compiler v0.18.0' + LineEnding + '  --emit-deps <file>  x';
+  AssertEquals('--emit-deps a.deps', B.InputListFlag('a.deps'));
+  B.NoIncremental := True;
+  AssertEquals('', B.InputListFlag('a.deps'));
+
+  B := THelpBlaiseBackend.Create('blaise');
+  B.Help := 'Blaise Compiler v0.17.0' + LineEnding + '  --emit-xref <file>  x';
+  AssertEquals('an older compiler', '', B.InputListFlag('a.deps'));
 end;
 
 initialization

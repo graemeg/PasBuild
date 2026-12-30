@@ -34,6 +34,8 @@ type
     SelectedModule: string;  // Module name for multi-module builds (empty = all modules)
     ForceAllModules: Boolean;  // True when --all is passed; overrides activeByDefault=false
     CompilerExecutable: string;  // Custom Pascal compiler path (empty = default 'fpc')
+    SkipUpToDate: Boolean;  // Do not compile modules that are up to date
+    Force: Boolean;  // Compile modules that are up to date too
     NoIncremental: Boolean;  // Disable incremental compilation (Blaise: --no-incremental; FPC: ignored)
     OfflineMode: Boolean;  // Disable remote dependency fetching
     ForceFetch: Boolean;  // Re-download remote dependencies even if already in local repository
@@ -188,6 +190,8 @@ begin
   Result.SelectedModule := '';  // Default: all modules
   Result.ForceAllModules := False;  // Default: respect activeByDefault
   Result.CompilerExecutable := '';  // Default: use 'fpc' from PATH
+  Result.SkipUpToDate := False;
+  Result.Force := False;
   Result.NoIncremental := False;  // Default: let the compiler use its own default
   Result.OfflineMode := False;  // Default: allow remote fetching
   Result.ForceFetch := False;  // Default: use cached dependencies
@@ -381,6 +385,7 @@ begin
     else if (Name = '-v') or (Name = '--verbose') or (Name = '--all') or
       (Name = '--no-incremental') or (Name = '--offline') or
       (Name = '--force-fetch') or (Name = '--dry-run') or
+      (Name = '--skip-up-to-date') or (Name = '--force') or
       (Name = '--reactor-child') then
     begin
       if HasInline then
@@ -394,6 +399,10 @@ begin
         Result.ForceAllModules := True  // overrides activeByDefault=false
       else if Name = '--no-incremental' then
         Result.NoIncremental := True  // compiler-specific; ignored by FPC
+      else if Name = '--skip-up-to-date' then
+        Result.SkipUpToDate := True
+      else if Name = '--force' then
+        Result.Force := True
       else if Name = '--offline' then
         Result.OfflineMode := True
       else if Name = '--force-fetch' then
@@ -457,6 +466,8 @@ begin
   WriteLn('  -m <module>, --module        Build specific module in multi-module project');
   WriteLn('  --all                        Build all modules, including those with activeByDefault=false');
   WriteLn('  -T <N|xC>, --threads         Build N modules at once, or x per CPU core (0.5C); overrides <threads>');
+  WriteLn('  --skip-up-to-date            Do not compile modules in which nothing changed (Blaise only; experimental)');
+  WriteLn('  --force                      With --skip-up-to-date, compile every module');
   WriteLn('  --no-incremental             Disable incremental compilation (Blaise only; ignored by FPC)');
   WriteLn('  -f <file>, --file <file>     Use alternate project file (default: project.xml)');
   WriteLn('  --compiler <path>            Use custom Pascal compiler (default: fpc)');

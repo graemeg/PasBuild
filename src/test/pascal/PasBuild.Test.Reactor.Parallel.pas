@@ -75,6 +75,7 @@ type
     procedure TestInvalidValueIsAnError;
     procedure TestMissingValueIsAnError;
     procedure TestReactorChildFlag;
+    procedure TestUpToDateFlags;
     procedure TestOptionWinsOverProject;
     procedure TestProjectUsedWithoutOption;
     procedure TestSerialWithNeither;
@@ -357,6 +358,17 @@ begin
   for Item in SplitChar(AArgs, Ord(' ')) do
     List.Add(Item);
   Result := TArgumentParser.ParseArgumentList(List);
+end;
+
+procedure TTestThreadsOption.TestUpToDateFlags;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('compile');
+  AssertFalse('off by default', Args.SkipUpToDate or Args.Force);
+  Args := Parse('compile --skip-up-to-date --force');
+  AssertEquals('', Args.ErrorMessage);
+  AssertTrue(Args.SkipUpToDate and Args.Force);
 end;
 
 procedure TTestThreadsOption.TestShortOption;

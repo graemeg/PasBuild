@@ -18,6 +18,7 @@ uses
   PasBuild.Command,
   PasBuild.Command.Compile,
   PasBuild.Command.ProcessTestResources,
+  PasBuild.UpToDate,
   PasBuild.Utils;
 
 type
@@ -185,7 +186,8 @@ end;
 function TTestCompileCommand.Execute: Int;
 var
   TestSourcePath, OutputDir: string;
-  CompileCommand: string;
+  CompileCommand, SourceNames: string;
+  Stamp: TBuildStamp;
   StatusDir, LogFile: string;
   SourceFiles, IncludeFiles: TStringList;
 begin
@@ -239,6 +241,7 @@ begin
     try
       TUtils.LogInfo('Found ' + IntToStr(SourceFiles.Count) + ' test source file(s)');
       TUtils.WriteListFile(StatusDir + DirectorySeparator + 'inputUnits.lst', SourceFiles);
+      SourceNames := SourceFiles.Text;
     finally
       SourceFiles.Free();
     end;
@@ -265,6 +268,11 @@ begin
 
   // Build compiler command for tests
   CompileCommand := BuildTestCompilerCommand(TestSourcePath);
+
+  Stamp := StampFor(StatusDir, CompileCommand, SourceNames);
+  if IsUpToDate(Stamp, FVerbose) then
+    Exit;
+  CompileCommand := StartStamp(Stamp, CompileCommand);
 
   // Execute FPC (verbose mode shows full output, quiet mode logs to file)
   if FVerbose then
@@ -303,6 +311,9 @@ begin
         TUtils.LogError('Test compilation failed with exit code: ' + IntToStr(Result));
     end;
   end;
+
+  if (Stamp <> nil) and (Result = 0) then
+    Stamp.Finished();
 end;
 
 { TTestCommand }

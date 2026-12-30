@@ -254,6 +254,10 @@ type
       and permissions.  Raises as CopyFile does. }
     static procedure CopyFileIfDifferent(const ASource, ATarget: string);
 
+    { The file that running AName starts: AName when it has a directory,
+      else the first on the PATH.  AName when there is none. }
+    static function ExecutableOnPath(const AName: string): string;
+
     { The current directory without a trailing separator (except for a
       root), as FPC's GetCurrentDir gives it; Blaise's ends in one. }
     static function CurrentDir(): string;
@@ -1434,6 +1438,31 @@ begin
      (ReadFile(ATarget) = ReadFile(ASource)) then
     Exit;
   CopyFile(ASource, ATarget, True);
+end;
+
+static function TUtils.ExecutableOnPath(const AName: string): string;
+var
+  Dir, Path, FileName: string;
+  Separator: Byte;
+begin
+  Result := AName;
+  if (Pos('/', AName) >= 0) or (Pos('\', AName) >= 0) then
+    Exit;
+  Separator := Ord(':');
+  FileName := AName;
+  {$IFDEF WINDOWS}
+  Separator := Ord(';');
+  if ExtractFileExt(FileName) = '' then
+    FileName := FileName + '.exe';
+  {$ENDIF}
+  for Dir in SplitChar(GetEnvironmentVariable('PATH'), Separator) do
+  begin
+    if Dir = '' then
+      Continue;
+    Path := IncludeTrailingPathDelimiter(Dir) + FileName;
+    if FileExists(Path) and IsExecutable(Path) then
+      Exit(Path);
+  end;
 end;
 
 static function TUtils.CurrentDir(): string;

@@ -16,6 +16,7 @@ uses
   PasBuild.Config,
   PasBuild.CLI,
   PasBuild.Utils.Console,
+  PasBuild.UpToDate,
   PasBuild.Command,
   PasBuild.Command.Clean,
   PasBuild.Command.ProcessResources,
@@ -119,6 +120,10 @@ begin
     AReactor.ChildArgs.Add('--compiler');
     AReactor.ChildArgs.Add(CompilerPath);
   end;
+  if Args.SkipUpToDate then
+    AReactor.ChildArgs.Add('--skip-up-to-date');
+  if Args.Force then
+    AReactor.ChildArgs.Add('--force');
   if Args.NoIncremental then
     AReactor.ChildArgs.Add('--no-incremental');
   if Args.OfflineMode then
@@ -149,6 +154,8 @@ begin
   // Parse command line arguments
   Args := TArgumentParser.ParseArguments();
   SetColorMode(Args.ColorMode);
+  TBuildStamp.SkipUpToDate := Args.SkipUpToDate;
+  TBuildStamp.Force := Args.Force;
 
   // Suppress informational output for machine-consumable commands
   TUtils.QuietMode := Args.Goal = bgResolve;

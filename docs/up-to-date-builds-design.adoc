@@ -277,6 +277,12 @@ builds of `hexagram-core` produced identical objects, and two of `hexagram-app`
 identical executables, on macOS.  Linux, FreeBSD and Windows remain to be
 verified.
 
+An incremental build does not always produce the bytes of a clean one.  After a
+change to a unit was undone, two of the objects of `hexagram-core` differed from
+those of a clean build: one in the order of its generic routines, one outside its
+code.  Blaise 0.17.0 does the same.  Undoing a change can therefore compile the
+modules that depend on it once more.
+
 In a parallel build each child process handles its own module's stamp, after the
 modules it depends on have finished.
 
@@ -409,4 +415,4 @@ variation between runs for `hexagram-app` (933 files, 74 MB).
 . *Name of the option.*  `--force`.
 . *FPC.*  Unchanged: compiled every time.
 . *Default.*  On, once phase 5 has passed on all three platforms; until then
-  behind an option in snapshot builds.
+  behind the option `--skip-up-to-date` in snapshot builds.

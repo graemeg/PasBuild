@@ -26,6 +26,8 @@ uses
 type
   TBuildStamp = class
   private
+    static var GSkipUpToDate: Boolean;
+    static var GForce: Boolean;
     FStampFile: string;
     FNewFile: string;
     FListFile: string;
@@ -45,6 +47,8 @@ type
     procedure Describe(const AName, AValue: string);
     { Why the compilation has to be done; '' when it is up to date. }
     function ReasonToCompile(): string;
+    { Delete the record of the last compilation. }
+    procedure Forget();
     { Call before the compiler runs: forgets the last compilation, so that
       one that fails or is interrupted leaves nothing. }
     procedure Starting();
@@ -53,6 +57,10 @@ type
     function Finished(): Boolean;
     { Where the compiler has to write its list. }
     property ListFile: string read FListFile;
+    { --skip-up-to-date: compile only what is not up to date. }
+    static property SkipUpToDate: Boolean read GSkipUpToDate write GSkipUpToDate;
+    { --force: compile everything, and record it. }
+    static property Force: Boolean read GForce write GForce;
   end;
 
 { FNV-1a 64 as 16 hexadecimal digits, as Blaise's list has it. }
@@ -300,10 +308,15 @@ begin
   MovePath(FNewFile, FStampFile, True);
 end;
 
-procedure TBuildStamp.Starting();
+procedure TBuildStamp.Forget();
 begin
   TUtils.TryDeleteFile(FStampFile);
   TUtils.TryDeleteFile(FListFile);
+end;
+
+procedure TBuildStamp.Starting();
+begin
+  Forget();
   { As in Refresh.  Without it every input counts as changed just now. }
   FStarted := 0;
   try

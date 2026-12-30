@@ -16,7 +16,8 @@ interface
 
 uses
   Classes, SysUtils, StrUtils, IO.Files, blaise.testing,
-  PasBuild.UpToDate, PasBuild.Test.Files;
+  PasBuild.UpToDate, PasBuild.Types, PasBuild.Utils, PasBuild.Compiler.Blaise,
+  PasBuild.Command.Compile, PasBuild.Command.Test, PasBuild.Test.Files;
 
 type
   { A pretended compilation: it reads src.pas, uses unit.o from another
@@ -62,6 +63,31 @@ type
     procedure TestStampDamaged;
     procedure TestStampOfAnotherFormat;
     procedure TestNothingElseIsLeftBehind;
+  end;
+
+  { The compile and test-compile goals, with a stand-in for the compiler that
+    counts its runs. }
+  TTestSkipUpToDate = class(TTestCase)
+  private
+    FDir, FBefore: string;
+    FConfig: TProjectConfig;
+    function Compile(): Int;
+    function CompileTests(): Int;
+    function Runs(): Int;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestCompile_SecondBuildRunsNoCompiler;
+    procedure TestCompile_AfterAChange;
+    procedure TestCompile_AnotherCommandLine;
+    procedure TestCompile_CompilerReplaced;
+    procedure TestCompile_ProjectCopied;
+    procedure TestCompile_AfterAFailedBuild;
+    procedure TestForce;
+    procedure TestWithoutTheOption_AlwaysCompiles;
+    procedure TestBuildWithoutTheOption_ForgetsTheRecord;
+    procedure TestTestCompile_HasItsOwnRecord;
   end;
 
   TTestStampHashes = class(TTestCase)
@@ -368,6 +394,180 @@ begin
   AssertEquals('build.stamp', Trim(ListDir(Path('status'))));
 end;
 
+{ TTestSkipUpToDate }
+
+type
+  TStandInBackend = class(TBlaiseBackend)
+  protected
+    function ReadHelp(out AText: string): Boolean; override;
+  end;
+
+function TStandInBackend.ReadHelp(out AText: string): Boolean;
+begin
+  AText := 'Blaise Compiler v0.18.0' + LineEnding + '  --emit-deps <file>  x';
+  Result := True;
+end;
+
+procedure TTestSkipUpToDate.SetUp;
+const
+  Main = 'src/main/pascal/Main.pas';
+var
+  Script: string;
+begin
+  FBefore := TUtils.CurrentDir();
+  FDir := ExcludeTrailingPathDelimiter(GetTempDir()) + DirectorySeparator +
+    'pasbuild_test_skip_' + IntToStr(GetProcessID());
+  RemoveTreeIfExists(FDir);
+  ForceDirectories(FDir + '/project/src/main/pascal');
+  ForceDirectories(FDir + '/project/src/test/pascal');
+  SetCurrentDir(FDir + '/project');
+  WriteFile(Main, 'program one;');
+  WriteFile('src/test/pascal/TestRunner.pas', 'program tests;');
+  { It lists what list.txt says it read, and fails while there is a 'fail' }
+  WriteFile('list.txt', 'in'#9 + HashBytes('program one;') + #9 +
+    TUtils.CurrentDir() + '/' + Main + LineEnding);
+  Script := FDir + '/blaise';
+  WriteFile(Script,
+    '''
+    #!/bin/sh
+    echo run >> ../runs
+    [ -e fail ] && exit 1
+    while [ $# -gt 0 ]; do
+      [ "$1" = --emit-deps ] && cp list.txt "$2"
+      shift
+    done
+    exit 0
+    ''');
+  SetPermissions(Script, 493);   { 755 octal }
+  TUtils.SetCompilerBackend(TStandInBackend.Create(Script));
+  TBuildStamp.SkipUpToDate := True;
+  TBuildStamp.Force := False;
+  FConfig := TProjectConfig.Create();
+  FConfig.Name := 'demo';
+  FConfig.Version := '1.0';
+  FConfig.BuildConfig.MainSource := 'Main.pas';
+  FConfig.BuildConfig.ExecutableName := 'demo';
+end;
+
+procedure TTestSkipUpToDate.TearDown;
+begin
+  TBuildStamp.SkipUpToDate := False;
+  TBuildStamp.Force := False;
+  TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
+  SetCurrentDir(FBefore);
+  RemoveTreeIfExists(FDir);
+end;
+
+function TTestSkipUpToDate.Compile(): Int;
+begin
+  Result := TCompileCommand.Create(FConfig, TStringList.Create()).Execute();
+end;
+
+function TTestSkipUpToDate.CompileTests(): Int;
+begin
+  Result := TTestCompileCommand.Create(FConfig, TStringList.Create()).Execute();
+end;
+
+function TTestSkipUpToDate.Runs(): Int;
+begin
+  if FileExists(FDir + '/runs') then
+    Result := Length(ReadFile(FDir + '/runs')) div 4
+  else
+    Result := 0;
+end;
+
+procedure TTestSkipUpToDate.TestCompile_SecondBuildRunsNoCompiler;
+begin
+  AssertEquals(0, Compile());
+  AssertEquals(1, Runs());
+  AssertEquals(0, Compile());
+  AssertEquals('up to date', 1, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestCompile_AfterAChange;
+begin
+  Compile();
+  WriteFile('src/main/pascal/Main.pas', 'program two;');
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestCompile_AnotherCommandLine;
+begin
+  Compile();
+  FConfig.BuildConfig.Defines.Add('DEBUG');
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestCompile_CompilerReplaced;
+begin
+  Compile();
+  SetModifiedMillis(FDir + '/blaise', LongAgo);
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
+{ The record has the paths of the original. }
+procedure TTestSkipUpToDate.TestCompile_ProjectCopied;
+begin
+  Compile();
+  CopyTree(FDir + '/project', FDir + '/copy', True);
+  SetCurrentDir(FDir + '/copy');
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestCompile_AfterAFailedBuild;
+begin
+  Compile();
+  FConfig.BuildConfig.Defines.Add('DEBUG');
+  WriteFile('fail', '');
+  AssertEquals(1, Compile());
+  DeleteFile('fail');
+  AssertEquals(0, Compile());
+  AssertEquals(3, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestForce;
+begin
+  Compile();
+  TBuildStamp.Force := True;
+  Compile();
+  AssertEquals('compiled', 2, Runs());
+  TBuildStamp.Force := False;
+  Compile();
+  AssertEquals('and recorded', 2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestWithoutTheOption_AlwaysCompiles;
+begin
+  TBuildStamp.SkipUpToDate := False;
+  Compile();
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestBuildWithoutTheOption_ForgetsTheRecord;
+begin
+  Compile();
+  TBuildStamp.SkipUpToDate := False;
+  Compile();
+  TBuildStamp.SkipUpToDate := True;
+  Compile();
+  AssertEquals(3, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestTestCompile_HasItsOwnRecord;
+begin
+  Compile();
+  AssertEquals(0, CompileTests());
+  AssertEquals(2, Runs());
+  AssertEquals(0, CompileTests());
+  Compile();
+  AssertEquals(2, Runs());
+end;
+
 { TTestStampHashes }
 
 procedure TTestStampHashes.TestHashBytes;
@@ -385,5 +585,8 @@ end;
 initialization
   RegisterTest(TTestBuildStamp);
   RegisterTest(TTestStampHashes);
+  {$IFNDEF WINDOWS}
+  RegisterTest(TTestSkipUpToDate);   { the stand-in is a shell script }
+  {$ENDIF}
 
 end.
