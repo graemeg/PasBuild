@@ -2461,6 +2461,7 @@ pasbuild publish                  # Submit library manifests to a package regist
 --compiler <path>                 # Use custom Pascal compiler (or set PASBUILD_COMPILER env var)
 --skip-up-to-date                 # Do not compile modules in which nothing changed (Blaise only; experimental)
 --force                           # With --skip-up-to-date, compile every module
+--verify-up-to-date               # Compile every module, and fail if one that was up to date comes out different
 --no-incremental                  # Disable incremental compilation (Blaise only)
 --offline                         # Disable remote dependency fetching
 --force-fetch                     # Re-download remote dependencies even if cached

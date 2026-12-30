@@ -54,6 +54,7 @@ _pasbuild_build_opts=(
     --fpc
     --skip-up-to-date
     --force
+    --verify-up-to-date
     -v
     --verbose
 )

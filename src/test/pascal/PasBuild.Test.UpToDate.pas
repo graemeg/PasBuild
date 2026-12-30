@@ -32,6 +32,9 @@ type
     function Stamp(): TBuildStamp;
     function ListText(): string;
     procedure Compile();
+    { Compile what is up to date again; it writes AProg to prog.  AExtra is
+      added to its list. }
+    function Verify(const AProg, AExtra: string): string;
     procedure AssertUpToDate(const AMessage: string);
     procedure AssertReason(const AReason: string);
   protected
@@ -63,6 +66,14 @@ type
     procedure TestStampDamaged;
     procedure TestStampOfAnotherFormat;
     procedure TestNothingElseIsLeftBehind;
+    procedure TestStampsAreIndependent;
+    procedure TestVerify_SameResult;
+    procedure TestVerify_OutputDiffers;
+    procedure TestVerify_OutputNoLongerWritten;
+    procedure TestVerify_WritesAFileNotKnownBefore;
+    { An object the last compilation read and this one replaced }
+    procedure TestVerify_InputIsReplaced;
+    procedure TestVerify_NothingExpected;
   end;
 
   { The compile and test-compile goals, with a stand-in for the compiler that
@@ -88,6 +99,8 @@ type
     procedure TestWithoutTheOption_AlwaysCompiles;
     procedure TestBuildWithoutTheOption_ForgetsTheRecord;
     procedure TestTestCompile_HasItsOwnRecord;
+    procedure TestVerify_CompilesAndAccepts;
+    procedure TestVerify_FailsWhenTheResultDiffers;
   end;
 
   TTestStampHashes = class(TTestCase)
@@ -159,6 +172,72 @@ begin
   Put('prog', 'executable');
   WriteFile(S.ListFile, ListText());
   AssertTrue('recorded', S.Finished());
+end;
+
+function TTestBuildStamp.Verify(const AProg, AExtra: string): string;
+var
+  S: TBuildStamp;
+begin
+  Compile();
+  S := Stamp();
+  AssertEquals('', S.ReasonToCompile());
+  S.Expect();
+  S.Starting();
+  DeleteFile(Path('prog'));
+  if AProg <> '' then
+    WriteFile(Path('prog'), AProg);
+  if Pos('unit.o', AExtra) >= 0 then
+    Put('unit.o', 'other object');
+  WriteFile(S.ListFile, ListText() + AExtra);
+  Result := S.Unexpected();
+end;
+
+procedure TTestBuildStamp.TestStampsAreIndependent;
+var
+  One, Other: TBuildStamp;
+begin
+  One := Stamp();
+  Other := TBuildStamp.Create(Path('units'));
+  AssertFalse('each has its own files', One.ListFile = Other.ListFile);
+end;
+
+procedure TTestBuildStamp.TestVerify_SameResult;
+begin
+  AssertEquals('', Verify('executable', ''));
+end;
+
+procedure TTestBuildStamp.TestVerify_OutputDiffers;
+begin
+  AssertEquals(Path('prog'), Verify('EXECUTABLE', ''));
+end;
+
+procedure TTestBuildStamp.TestVerify_OutputNoLongerWritten;
+begin
+  AssertEquals(Path('prog'), Verify('', ''));
+end;
+
+procedure TTestBuildStamp.TestVerify_WritesAFileNotKnownBefore;
+begin
+  Put('new.o', '');
+  AssertEquals(Path('new.o'), Verify('executable',
+    'out'#9'-'#9 + Path('new.o') + LineEnding));
+end;
+
+procedure TTestBuildStamp.TestVerify_InputIsReplaced;
+begin
+  AssertEquals(Path('unit.o'), Verify('executable',
+    'out'#9'-'#9 + Path('unit.o') + LineEnding));
+end;
+
+procedure TTestBuildStamp.TestVerify_NothingExpected;
+var
+  S: TBuildStamp;
+begin
+  S := Stamp();
+  S.Starting();
+  Put('prog', 'executable');
+  WriteFile(S.ListFile, ListText());
+  AssertEquals('a first build', '', S.Unexpected());
 end;
 
 procedure TTestBuildStamp.AssertUpToDate(const AMessage: string);
@@ -432,6 +511,7 @@ begin
     #!/bin/sh
     echo run >> ../runs
     [ -e fail ] && exit 1
+    [ -e result ] && cp result target/demo
     while [ $# -gt 0 ]; do
       [ "$1" = --emit-deps ] && cp list.txt "$2"
       shift
@@ -453,6 +533,7 @@ procedure TTestSkipUpToDate.TearDown;
 begin
   TBuildStamp.SkipUpToDate := False;
   TBuildStamp.Force := False;
+  TBuildStamp.Verify := False;
   TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
   SetCurrentDir(FBefore);
   RemoveTreeIfExists(FDir);
@@ -566,6 +647,32 @@ begin
   AssertEquals(0, CompileTests());
   Compile();
   AssertEquals(2, Runs());
+end;
+
+procedure TTestSkipUpToDate.TestVerify_CompilesAndAccepts;
+begin
+  WriteFile('result', 'one');
+  WriteFile('list.txt', ReadFile('list.txt') + 'out'#9'-'#9 +
+    TUtils.CurrentDir() + '/target/demo' + LineEnding);
+  Compile();
+  TBuildStamp.Verify := True;
+  AssertEquals(0, Compile());
+  AssertEquals('compiled again', 2, Runs());
+end;
+
+{ The compiler used something that it did not list. }
+procedure TTestSkipUpToDate.TestVerify_FailsWhenTheResultDiffers;
+begin
+  WriteFile('result', 'one');
+  WriteFile('list.txt', ReadFile('list.txt') + 'out'#9'-'#9 +
+    TUtils.CurrentDir() + '/target/demo' + LineEnding);
+  Compile();
+  WriteFile('result', 'two');
+  TBuildStamp.Verify := True;
+  AssertEquals(1, Compile());
+  TBuildStamp.Verify := False;
+  Compile();
+  AssertEquals('no record is left', 3, Runs());
 end;
 
 { TTestStampHashes }

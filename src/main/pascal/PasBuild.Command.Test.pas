@@ -313,7 +313,7 @@ begin
   end;
 
   if (Stamp <> nil) and (Result = 0) then
-    Stamp.Finished();
+    Result := FinishStamp(Stamp);
 end;
 
 { TTestCommand }

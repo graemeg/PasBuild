@@ -53,6 +53,9 @@ function StampFor(const AStatusDir, ACommand, ASourceNames: string): TBuildStamp
 { Whether the compilation can be skipped; the log says so or, when AVerbose,
   why not. }
 function IsUpToDate(AStamp: TBuildStamp; AVerbose: Boolean): Boolean;
+{ Record the compilation that succeeded.  The goal's result: 1 when it was
+  up to date and came out different (--verify-up-to-date). }
+function FinishStamp(AStamp: TBuildStamp): Int;
 { ACommand with the option that makes the compiler list its inputs. }
 function StartStamp(AStamp: TBuildStamp; const ACommand: string): string;
 
@@ -104,8 +107,13 @@ begin
     Reason := '--force'
   else
     Reason := AStamp.ReasonToCompile();
-  Result := Reason = '';
-  if Result then
+  Result := (Reason = '') and not TBuildStamp.Verify;
+  if (Reason = '') and TBuildStamp.Verify then
+  begin
+    TUtils.LogInfo('Up to date; compiling to verify it');
+    AStamp.Expect();
+  end
+  else if Result then
     TUtils.LogInfo('Up to date, nothing to compile')
   else if AVerbose then
     TUtils.LogInfo('Compiling: ' + Reason);
@@ -118,6 +126,20 @@ begin
     Exit;
   AStamp.Starting();
   AppendFlag(Result, TUtils.GetCompilerBackend().InputListFlag(AStamp.ListFile));
+end;
+
+function FinishStamp(AStamp: TBuildStamp): Int;
+var
+  Different: string;
+begin
+  Result := 0;
+  Different := AStamp.Unexpected();
+  AStamp.Finished();
+  if Different = '' then
+    Exit;
+  TUtils.LogError('Found up to date, but compiling gave a different ' + Different);
+  AStamp.Forget();
+  Result := 1;
 end;
 
 { TCompileCommand }
@@ -573,7 +595,7 @@ begin
   end;
 
   if (Stamp <> nil) and (Result = 0) then
-    Stamp.Finished();
+    Result := FinishStamp(Stamp);
 end;
 
 { TCheckCommand }

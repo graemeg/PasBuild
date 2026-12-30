@@ -21,13 +21,15 @@ unit PasBuild.UpToDate;
 interface
 
 uses
-  Classes;
+  Classes, Generics.Collections;
 
 type
   TBuildStamp = class
   private
     static var GSkipUpToDate: Boolean;
     static var GForce: Boolean;
+    static var GVerify: Boolean;
+  private   { ends the static section }
     FStampFile: string;
     FNewFile: string;
     FListFile: string;
@@ -35,6 +37,9 @@ type
     FSettings: TStringList;
     { The file system's time when the compilation started, in milliseconds }
     FStarted: Int64;
+    { path=hash of the files the last compilation used or wrote; nil when
+      they are not to be compared }
+    FExpected: TDictionary<string, string>;
     function ReasonIn(ALines: TStringList; out ARehashed: Boolean): string;
     function StampText(): string;
     procedure Store(const AText: string);
@@ -55,12 +60,21 @@ type
     { Call after the compiler succeeded.  False when nothing could be
       recorded, as when a source was saved during the compilation. }
     function Finished(): Boolean;
+    { Compilation that was found up to date is done all the same, to see that
+      it gives the same files: call Expect before Starting. }
+    procedure Expect();
+    { After the compiler succeeded, before Finished: the first file that came
+      out different, '' when none did or none was expected. }
+    function Unexpected(): string;
     { Where the compiler has to write its list. }
     property ListFile: string read FListFile;
     { --skip-up-to-date: compile only what is not up to date. }
     static property SkipUpToDate: Boolean read GSkipUpToDate write GSkipUpToDate;
     { --force: compile everything, and record it. }
     static property Force: Boolean read GForce write GForce;
+    { --verify-up-to-date: compile what is up to date, and fail when that
+      gives another result. }
+    static property Verify: Boolean read GVerify write GVerify;
   end;
 
 { FNV-1a 64 as 16 hexadecimal digits, as Blaise's list has it. }
@@ -306,6 +320,48 @@ procedure TBuildStamp.Store(const AText: string);
 begin
   WriteFile(FNewFile, AText);
   MovePath(FNewFile, FStampFile, True);
+end;
+
+procedure TBuildStamp.Expect();
+var
+  Lines, F: TStringList;
+  Line: string;
+begin
+  FExpected := TDictionary<string, string>.Create();
+  Lines := TStringList.Create();
+  Lines.Text := ReadFile(FStampFile);
+  for Line in Lines do
+    if ((Pos('in'#9, Line) = 0) or (Pos('out'#9, Line) = 0)) and SplitFields(Line, 4, F) then
+    begin
+      { An input has just been found to have its recorded content. }
+      if F[0] = 'in' then
+        FExpected[F[4]] := F[1]
+      else
+        FExpected[F[4]] := HashBytes(ReadFile(F[4]));
+    end;
+end;
+
+function TBuildStamp.Unexpected(): string;
+var
+  Lines, F: TStringList;
+  Line, Path, Hash: string;
+begin
+  Result := '';
+  if FExpected = nil then
+    Exit;
+  for Path in FExpected.Keys() do
+  begin
+    if not FileExists(Path) or (HashBytes(ReadFile(Path)) <> FExpected[Path]) then
+      Exit(Shown(Path));
+  end;
+  if not FileExists(FListFile) then
+    Exit;
+  Lines := TStringList.Create();
+  Lines.Text := ReadFile(FListFile);
+  for Line in Lines do
+    if (Pos('out'#9, Line) = 0) and SplitFields(Line, 2, F) and
+       not FExpected.TryGetValue(F[2], Hash) then
+      Exit(Shown(F[2]));
 end;
 
 procedure TBuildStamp.Forget();

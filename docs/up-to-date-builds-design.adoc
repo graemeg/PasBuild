@@ -367,6 +367,22 @@ FPC projects continue to be compiled every time.
 fails if a module judged up to date produced different output.  It is intended
 for PasBuild's own tests and for continuous integration of the Blaise projects.
 
+The comparison is with the output of the previous build, so that build must have
+used the same unit cache state.  It is preceded by a build with `--force`:
+
+[source,shell]
+----
+pasbuild test-compile --skip-up-to-date --force
+pasbuild test-compile --verify-up-to-date
+----
+
+Directly after `clean`, verification reports differences in executables although
+no input was missed.  A compilation that starts with an empty unit cache emits
+each instance of a generic once for the whole program; one that takes units from
+the cache links the copies contained in their object files as well.  The
+executables behave alike and differ in size.  Skipping is not affected: an
+up-to-date module keeps the output it has.
+
 [[plan]]
 == Implementation Plan
 

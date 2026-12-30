@@ -35,6 +35,7 @@ type
     ForceAllModules: Boolean;  // True when --all is passed; overrides activeByDefault=false
     CompilerExecutable: string;  // Custom Pascal compiler path (empty = default 'fpc')
     SkipUpToDate: Boolean;  // Do not compile modules that are up to date
+    VerifyUpToDate: Boolean;  // Compile modules that are up to date and compare the result
     Force: Boolean;  // Compile modules that are up to date too
     NoIncremental: Boolean;  // Disable incremental compilation (Blaise: --no-incremental; FPC: ignored)
     OfflineMode: Boolean;  // Disable remote dependency fetching
@@ -191,6 +192,7 @@ begin
   Result.ForceAllModules := False;  // Default: respect activeByDefault
   Result.CompilerExecutable := '';  // Default: use 'fpc' from PATH
   Result.SkipUpToDate := False;
+  Result.VerifyUpToDate := False;
   Result.Force := False;
   Result.NoIncremental := False;  // Default: let the compiler use its own default
   Result.OfflineMode := False;  // Default: allow remote fetching
@@ -386,6 +388,7 @@ begin
       (Name = '--no-incremental') or (Name = '--offline') or
       (Name = '--force-fetch') or (Name = '--dry-run') or
       (Name = '--skip-up-to-date') or (Name = '--force') or
+      (Name = '--verify-up-to-date') or
       (Name = '--reactor-child') then
     begin
       if HasInline then
@@ -401,6 +404,8 @@ begin
         Result.NoIncremental := True  // compiler-specific; ignored by FPC
       else if Name = '--skip-up-to-date' then
         Result.SkipUpToDate := True
+      else if Name = '--verify-up-to-date' then
+        Result.VerifyUpToDate := True
       else if Name = '--force' then
         Result.Force := True
       else if Name = '--offline' then
@@ -468,6 +473,7 @@ begin
   WriteLn('  -T <N|xC>, --threads         Build N modules at once, or x per CPU core (0.5C); overrides <threads>');
   WriteLn('  --skip-up-to-date            Do not compile modules in which nothing changed (Blaise only; experimental)');
   WriteLn('  --force                      With --skip-up-to-date, compile every module');
+  WriteLn('  --verify-up-to-date          Compile every module, and fail if one that was up to date comes out different');
   WriteLn('  --no-incremental             Disable incremental compilation (Blaise only; ignored by FPC)');
   WriteLn('  -f <file>, --file <file>     Use alternate project file (default: project.xml)');
   WriteLn('  --compiler <path>            Use custom Pascal compiler (default: fpc)');

@@ -122,6 +122,8 @@ begin
   end;
   if Args.SkipUpToDate then
     AReactor.ChildArgs.Add('--skip-up-to-date');
+  if Args.VerifyUpToDate then
+    AReactor.ChildArgs.Add('--verify-up-to-date');
   if Args.Force then
     AReactor.ChildArgs.Add('--force');
   if Args.NoIncremental then
@@ -154,7 +156,8 @@ begin
   // Parse command line arguments
   Args := TArgumentParser.ParseArguments();
   SetColorMode(Args.ColorMode);
-  TBuildStamp.SkipUpToDate := Args.SkipUpToDate;
+  TBuildStamp.SkipUpToDate := Args.SkipUpToDate or Args.VerifyUpToDate;
+  TBuildStamp.Verify := Args.VerifyUpToDate;
   TBuildStamp.Force := Args.Force;
 
   // Suppress informational output for machine-consumable commands

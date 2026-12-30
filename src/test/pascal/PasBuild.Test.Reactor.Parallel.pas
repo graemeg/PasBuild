@@ -369,6 +369,8 @@ begin
   Args := Parse('compile --skip-up-to-date --force');
   AssertEquals('', Args.ErrorMessage);
   AssertTrue(Args.SkipUpToDate and Args.Force);
+  AssertFalse(Args.VerifyUpToDate);
+  AssertTrue(Parse('compile --verify-up-to-date').VerifyUpToDate);
 end;
 
 procedure TTestThreadsOption.TestShortOption;

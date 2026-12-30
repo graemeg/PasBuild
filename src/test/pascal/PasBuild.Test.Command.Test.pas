@@ -288,7 +288,7 @@ begin
   FConfig.BuildConfig.Defines.Add('FEATURE');
   Cmd := TCheckCommandTestable.Create(FConfig, FProfileIds).ExposedBuildCommand('target/bootstrap_program.pas');
   AssertTrue(Cmd, Pos('--define FEATURE', Cmd) >= 0);
-  AssertTrue(Cmd, Pos('--unit-path src/main/pascal', Cmd) >= 0);
+  AssertTrue(Cmd, Pos(NativePath('--unit-path src/main/pascal'), Cmd) >= 0);
 end;
 
 { Resources are processed first, as sources include filtered ones. }
