@@ -124,7 +124,10 @@ begin
   // Check if executable exists
   if not FileExists(ExePath) then
   begin
-    TUtils.LogError('Executable not found: ' + ExePath);
+    if Config.BuildConfig.ProjectType = ptLibrary then
+      TUtils.LogError('A library has no executable to package; use install or publish')
+    else
+      TUtils.LogError('Executable not found: ' + ExePath);
     Result := 1;
     Exit;
   end;

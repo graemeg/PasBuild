@@ -18,6 +18,16 @@ uses
 
 type
   TBlaiseBackend = class(TCompilerBackend)
+  private
+    FHelp: string;
+    FHelpRead: Boolean;
+    FHelpGiven: Boolean;
+    { The output of 'blaise --help', read once; False when the compiler did
+      not give it. }
+    function GetHelp(out AText: string): Boolean;
+  protected
+    { Runs 'blaise --help'. }
+    function ReadHelp(out AText: string): Boolean; virtual;
   public
     { The version in 'blaise --help''s first line ("Blaise Compiler
       v0.16.0-SNAPSHOT" -> '0.16.0-SNAPSHOT').  It names repository
@@ -36,6 +46,7 @@ type
     function DefineFlag(const ADefine: string): string; override;
     function ExtraOptionFlag(const AOption: string): string; override;
     function IncrementalFlag: string; override;
+    function SkipLinkFlag: string; override;
     function CheckFlag: string; override;
     function CompilesDependenciesFromSource: Boolean; override;
   end;
@@ -50,16 +61,31 @@ begin
   Result := 'Blaise';
 end;
 
+function TBlaiseBackend.ReadHelp(out AText: string): Boolean;
+var
+  Started: Boolean;
+begin
+  Result := TUtils.ProbeProcess(Executable, ['--help'], AText, Started) = 0;
+end;
+
+function TBlaiseBackend.GetHelp(out AText: string): Boolean;
+begin
+  if not FHelpRead then
+  begin
+    FHelpGiven := ReadHelp(FHelp);
+    FHelpRead := True;
+  end;
+  AText := FHelp;
+  Result := FHelpGiven;
+end;
+
 function TBlaiseBackend.GetVersion: string;
 var
   Output: string;
-  Started: Boolean;
   Lines: TStringList;
-  ExitCode: Int;
 begin
   { 'blaise --help' prints "Blaise Compiler vX.Y.Z" on the first line. }
-  ExitCode := TUtils.ProbeProcess(Executable, ['--help'], Output, Started);
-  if ExitCode <> 0 then
+  if not GetHelp(Output) then
   begin
     Result := '';
     Exit;
@@ -170,6 +196,19 @@ begin
     Result := AOption
   else
     Result := '';
+end;
+
+function TBlaiseBackend.SkipLinkFlag: string;
+var
+  Help: string;
+begin
+  { Compilers before --no-link reject it, so it must be in their help.  A
+    --no-incremental build writes no units to stop after. }
+  Result := '';
+  if NoIncremental or not GetHelp(Help) then
+    Exit;
+  if Pos(' --no-link ', Help) >= 0 then
+    Result := '--no-link';
 end;
 
 function TBlaiseBackend.CheckFlag: string;

@@ -234,7 +234,7 @@ end.
 
 === Creating a Library Project
 
-Library projects (frameworks, toolkits) don't have a main program. PasBuild automatically generates a bootstrap program to compile all units. With FPC the bootstrap program is compiled with `-Cn` (no linking): only the units are needed, so building a library does not require the C libraries its units link against.
+Library projects (frameworks, toolkits) don't have a main program. PasBuild automatically generates a bootstrap program to compile all units. The bootstrap program is compiled but not linked (`-Cn` with FPC, `--no-link` with a Blaise that has it): only the units are needed, so building a library is quicker and does not require the C libraries its units link against.
 
 **1. Create `project.xml` for a library:**
 

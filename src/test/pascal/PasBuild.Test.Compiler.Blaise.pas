@@ -27,9 +27,28 @@ type
     procedure TestSourceDirectoryIsSearchedFirst;
     procedure TestDefinesReachTheCompiler;
     procedure TestOnlyLongOptionsReachTheCompiler;
+    procedure TestSkipLinkFlagNeedsACompilerThatHasIt;
+    procedure TestNoIncrementalHasNoSkipLinkFlag;
   end;
 
 implementation
+
+type
+  { A Blaise backend with a given --help output, and no compiler binary. }
+  THelpBlaiseBackend = class(TBlaiseBackend)
+  protected
+    function ReadHelp(out AText: string): Boolean; override;
+  public
+    Help: string;
+    Reads: Int;
+  end;
+
+function THelpBlaiseBackend.ReadHelp(out AText: string): Boolean;
+begin
+  Reads := Reads + 1;
+  AText := Help;
+  Result := Help <> '';
+end;
 
 procedure TTestBlaiseBackendIdentity.TestVersionFromBannerTakesTheVersionNumber;
 begin
@@ -127,6 +146,40 @@ begin
   finally
     B.Free();
   end;
+end;
+
+{ A library's bootstrap program need not be linked.  Compilers before
+  --no-link reject the option, so it is only passed to one that lists it. }
+procedure TTestBlaiseBackendIdentity.TestSkipLinkFlagNeedsACompilerThatHasIt;
+var
+  B: THelpBlaiseBackend;
+begin
+  B := THelpBlaiseBackend.Create('blaise');
+  B.Help := 'Blaise Compiler v0.18.0' + LineEnding +
+    '  --no-link         Write the units'' .o files only';
+  AssertEquals('--no-link', B.SkipLinkFlag());
+  AssertEquals('0.18.0', B.GetVersion());
+  AssertEquals('the compiler is asked once', 1, B.Reads);
+
+  B := THelpBlaiseBackend.Create('blaise');
+  B.Help := 'Blaise Compiler v0.17.0' + LineEnding +
+    '  --no-incremental  Disable per-unit .o emission';
+  AssertEquals('an older compiler', '', B.SkipLinkFlag());
+
+  B := THelpBlaiseBackend.Create('blaise');
+  AssertEquals('no compiler', '', B.SkipLinkFlag());
+  AssertEquals('no compiler, no version', '', B.GetVersion());
+end;
+
+{ Such a build writes no units, so there is nothing to stop after. }
+procedure TTestBlaiseBackendIdentity.TestNoIncrementalHasNoSkipLinkFlag;
+var
+  B: THelpBlaiseBackend;
+begin
+  B := THelpBlaiseBackend.Create('blaise');
+  B.Help := 'Blaise Compiler v0.18.0' + LineEnding + '  --no-link  x';
+  B.NoIncremental := True;
+  AssertEquals('', B.SkipLinkFlag());
 end;
 
 initialization
