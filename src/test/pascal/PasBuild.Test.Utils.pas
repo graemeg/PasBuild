@@ -40,6 +40,27 @@ type
     procedure TestUnitPath_AnyListedConditionHolds;
   end;
 
+  { A file PasBuild writes on every build keeps its modification time while
+    its content is the same, so that what depends on it is up to date. }
+  TTestWriteWhenDifferent = class(TTestCase)
+  private
+    FDir, FSource, FTarget: string;
+    procedure Put(const APath, AContent: string);
+    procedure AssertKept(AKept: Boolean);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestWrite_NewFile;
+    procedure TestWrite_SameContent_KeepsTheFile;
+    procedure TestWrite_OtherContentOfTheSameSize;
+    procedure TestCopy_NewFile;
+    procedure TestCopy_SameContent_KeepsTheFile;
+    procedure TestCopy_OtherContentOfTheSameSize;
+    procedure TestCopy_OtherPermissions;
+    procedure TestCopy_ReplacesALink;
+  end;
+
   { Test TUtils.QuotePath }
   TTestQuotePath = class(TTestCase)
   published
@@ -1245,7 +1266,108 @@ begin
   end;
 end;
 
+{ TTestWriteWhenDifferent }
+
+const
+  LongAgo = 1000000000000;   { milliseconds: September 2001 }
+
+procedure TTestWriteWhenDifferent.SetUp;
+begin
+  FDir := GetTempDir() + 'pasbuild_test_differs_' + IntToStr(GetProcessID());
+  ForceDirectories(FDir);
+  FSource := FDir + DirectorySeparator + 'source.txt';
+  FTarget := FDir + DirectorySeparator + 'target.txt';
+end;
+
+procedure TTestWriteWhenDifferent.TearDown;
+begin
+  RemoveTreeIfExists(FDir);
+end;
+
+procedure TTestWriteWhenDifferent.Put(const APath, AContent: string);
+begin
+  WriteFile(APath, AContent);
+  SetModifiedMillis(APath, LongAgo);
+end;
+
+procedure TTestWriteWhenDifferent.AssertKept(AKept: Boolean);
+begin
+  AssertEquals('the target is left alone', AKept, GetModifiedMillis(FTarget) = LongAgo);
+end;
+
+procedure TTestWriteWhenDifferent.TestWrite_NewFile;
+begin
+  TUtils.WriteFileIfDifferent(FTarget, '');
+  AssertTrue('an empty file too', FileExists(FTarget));
+end;
+
+procedure TTestWriteWhenDifferent.TestWrite_SameContent_KeepsTheFile;
+begin
+  Put(FTarget, 'same');
+  TUtils.WriteFileIfDifferent(FTarget, 'same');
+  AssertKept(True);
+end;
+
+procedure TTestWriteWhenDifferent.TestWrite_OtherContentOfTheSameSize;
+begin
+  Put(FTarget, 'one');
+  TUtils.WriteFileIfDifferent(FTarget, 'two');
+  AssertEquals('two', ReadFile(FTarget));
+  AssertKept(False);
+end;
+
+procedure TTestWriteWhenDifferent.TestCopy_NewFile;
+begin
+  Put(FSource, 'new');
+  TUtils.CopyFileIfDifferent(FSource, FTarget);
+  AssertEquals('new', ReadFile(FTarget));
+end;
+
+procedure TTestWriteWhenDifferent.TestCopy_SameContent_KeepsTheFile;
+begin
+  Put(FTarget, 'same');
+  WriteFile(FSource, 'same');
+  TUtils.CopyFileIfDifferent(FSource, FTarget);
+  AssertKept(True);
+end;
+
+procedure TTestWriteWhenDifferent.TestCopy_OtherContentOfTheSameSize;
+begin
+  Put(FTarget, 'one');
+  Put(FSource, 'two');
+  TUtils.CopyFileIfDifferent(FSource, FTarget);
+  AssertEquals('two', ReadFile(FTarget));
+end;
+
+procedure TTestWriteWhenDifferent.TestCopy_OtherPermissions;
+begin
+  {$IFDEF WINDOWS}
+  Ignore('no permission bits to copy');
+  Exit;
+  {$ENDIF}
+  Put(FTarget, 'same');
+  Put(FSource, 'same');
+  SetPermissions(FTarget, 420);   { 644 octal }
+  SetPermissions(FSource, 493);   { 755 octal }
+  TUtils.CopyFileIfDifferent(FSource, FTarget);
+  AssertEquals(493, GetPermissions(FTarget));
+end;
+
+{ As a plain copy does: the target must not become the source's other name. }
+procedure TTestWriteWhenDifferent.TestCopy_ReplacesALink;
+begin
+  {$IFDEF WINDOWS}
+  Ignore('symbolic links need a privilege');
+  Exit;
+  {$ENDIF}
+  Put(FSource, 'same');
+  CreateSymlink(FSource, FTarget);
+  TUtils.CopyFileIfDifferent(FSource, FTarget);
+  AssertTrue('a file of its own', GetFileKind(FTarget, False) = fkFile);
+end;
+
 initialization
+  RegisterTest(TTestWriteWhenDifferent);
   RegisterTest(TTestCLILicense);
   RegisterTest(TTestQuotePath);
   RegisterTest(TTestSplitCommandLine);

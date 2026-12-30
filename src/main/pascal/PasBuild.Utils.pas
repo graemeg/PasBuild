@@ -246,6 +246,14 @@ type
     static function CollectIncludeFiles(const ABaseDir: string): TStringList;
     static procedure WriteListFile(const AFilePath: string; AList: TStringList);
 
+    { Write a file that every build generates.  One that already holds
+      AContent keeps its modification time, so that what is made from it
+      stays up to date.  Raises as WriteFile does. }
+    static procedure WriteFileIfDifferent(const APath, AContent: string);
+    { Copy ASource over ATarget unless that is a file with the same content
+      and permissions.  Raises as CopyFile does. }
+    static procedure CopyFileIfDifferent(const ASource, ATarget: string);
+
     { The current directory without a trailing separator (except for a
       root), as FPC's GetCurrentDir gives it; Blaise's ends in one. }
     static function CurrentDir(): string;
@@ -1408,6 +1416,24 @@ begin
     on E: Exception do
       LogWarning('Failed to write list file ' + AFilePath + ': ' + E.Message);
   end;
+end;
+
+static procedure TUtils.WriteFileIfDifferent(const APath, AContent: string);
+begin
+  if (FileSize(APath) = Length(AContent)) and (ReadFile(APath) = AContent) then
+    Exit;
+  WriteFile(APath, AContent);
+end;
+
+static procedure TUtils.CopyFileIfDifferent(const ASource, ATarget: string);
+begin
+  { A link is replaced, as CopyFile does, whatever it points to. }
+  if (GetFileKind(ATarget, False) = fkFile) and
+     (FileSize(ATarget) = FileSize(ASource)) and
+     (GetPermissions(ATarget) = GetPermissions(ASource)) and
+     (ReadFile(ATarget) = ReadFile(ASource)) then
+    Exit;
+  CopyFile(ASource, ATarget, True);
 end;
 
 static function TUtils.CurrentDir(): string;

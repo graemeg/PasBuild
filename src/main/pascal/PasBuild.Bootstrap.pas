@@ -292,7 +292,7 @@ begin
 
       // Write to file
       try
-        WriteFile(AOutputPath, BootstrapCode);
+        TUtils.WriteFileIfDifferent(AOutputPath, BootstrapCode);
 
         TUtils.LogInfo('Bootstrap program generated: ' + AOutputPath);
         Result := True;

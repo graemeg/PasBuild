@@ -14,7 +14,7 @@ interface
 
 uses
   StrUtils,
-  Classes, SysUtils, blaise.testing;
+  Classes, SysUtils, IO.Files, blaise.testing;
 
 type
   { Test variable filtering in process-resources }
@@ -40,6 +40,7 @@ type
     procedure TestBuildTimestampContainsDateAndTime;
     procedure TestMultipleBuildTokensInOneFile;
     procedure TestUnknownTokenLeftUnchanged;
+    procedure TestSameResult_KeepsTheFile;
   end;
 
 implementation
@@ -110,6 +111,15 @@ begin
   if FileExists(OutputFile) then
     FileContent := ReplaceAll(ReplaceAll(ReadFile(OutputFile), #13, ''), #10, '');
   Result := FileContent;
+end;
+
+procedure TTestProcessResourcesFiltering.TestSameResult_KeepsTheFile;
+begin
+  RunFiltering('${project.name}');
+  SetModifiedMillis(FTempTargetDir + 'test.txt', 1000000000000);
+  RunFiltering('${project.name}');
+  AssertEquals(Int64(1000000000000), GetModifiedMillis(FTempTargetDir + 'test.txt'));
+  AssertEquals('1.2.3', RunFiltering('${project.version}'));
 end;
 
 { project.* token tests }

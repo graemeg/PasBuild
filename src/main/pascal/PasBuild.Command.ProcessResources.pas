@@ -91,11 +91,11 @@ begin
 
   try
     if FResourcesConfig.Filtering then
-      // Read file, apply filtering, write to target
-      WriteFile(TargetFile, ApplyFiltering(ReadFile(ASourceFile)))
+      // Read file, apply filtering, write to target when it differs
+      TUtils.WriteFileIfDifferent(TargetFile, ApplyFiltering(ReadFile(ASourceFile)))
     else
       // Simple copy without filtering
-      CopyFile(ASourceFile, TargetFile, True);
+      TUtils.CopyFileIfDifferent(ASourceFile, TargetFile);
     Result := True;
   except
     on E: Exception do

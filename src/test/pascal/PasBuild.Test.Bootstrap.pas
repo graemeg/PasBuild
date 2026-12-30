@@ -13,7 +13,7 @@ unit PasBuild.Test.Bootstrap;
 interface
 
 uses
-  Classes, SysUtils, StrUtils, blaise.testing,
+  Classes, SysUtils, StrUtils, IO.Files, blaise.testing,
   PasBuild.Types,
   PasBuild.Bootstrap;
 
@@ -59,6 +59,7 @@ type
   published
     procedure TestDiscoversPPUnits;
     procedure TestDiscoversPasAndPPUnitsTogether;
+    procedure TestSameUnits_KeepsTheProgram;
   end;
 
 implementation
@@ -432,6 +433,20 @@ begin
   AssertTrue('a bootstrap program is generated', Program_ <> '');
   AssertTrue('Alpha (.pp) is used', Pos('  Alpha', Program_) >= 0);
   AssertTrue('Beta (.pp, subdirectory) is used', Pos('  Beta', Program_) >= 0);
+end;
+
+procedure TTestBootstrapDiscovery.TestSameUnits_KeepsTheProgram;
+var
+  Path: string;
+begin
+  Path := IncludeTrailingPathDelimiter(FTempDir) + 'bootstrap_program.pas';
+  WriteUnit('src/alpha.pas', 'Alpha');
+  GenerateFor('src');
+  SetModifiedMillis(Path, 1000000000000);
+  GenerateFor('src');
+  AssertEquals('not rewritten', Int64(1000000000000), GetModifiedMillis(Path));
+  WriteUnit('src/beta.pas', 'Beta');
+  AssertTrue('a new unit is added', Pos('  Beta', GenerateFor('src')) >= 0);
 end;
 
 procedure TTestBootstrapDiscovery.TestDiscoversPasAndPPUnitsTogether;
