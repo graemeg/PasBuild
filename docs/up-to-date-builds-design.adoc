@@ -1,0 +1,398 @@
+= Up-to-Date Builds Design Specification
+:toc: left
+:toclevels: 3
+:sectnums:
+:source-highlighter: rouge
+:icons: font
+
+Status: approved on 30 December 2026.  Implementation follows the phases in
+<<plan>>.
+
+== Overview
+
+PasBuild runs the compiler for every module on every build, including modules
+for which nothing has changed.  This specification defines how PasBuild decides
+that a module is up to date and skips its compiler run.
+
+The overriding requirement is correctness: a skipped module whose output is out
+of date is a worse defect than a slow build.  Every rule below resolves doubt in
+favour of compiling.
+
+=== Motivation
+
+The figures are for Hexagram (ten modules, built with Blaise on an Apple M6),
+second build with nothing changed.
+
+[cols="3,1", options="header"]
+|===
+| Build | Time
+
+| Before the unit cache fix and `--no-link`
+| 32.7 s
+
+| With both
+| 18.3 s
+
+| of which `hexagram-app`, which compiles no unit but links the program
+| 10.9 s
+
+| of which `hexagram-ui`, a library that compiles nothing
+| 3.5 s
+
+| PasBuild alone, all ten modules, with a compiler that does nothing
+| 0.09 s
+|===
+
+The remaining time is spent in the compiler confirming that there is nothing to
+do and, for applications, linking an identical executable.  The target is a
+no-change build of Hexagram in under 0.5 s.
+
+=== Scope
+
+In scope:
+
+* The `compile` and `test-compile` steps, and the goals that run them (`test`,
+  `package`, `install`), in single-module, multi-module and parallel (`-T`)
+  builds.
+* Projects built with Blaise.
+
+Out of scope:
+
+* Builds after an edit.  A change in `hexagram-core` still compiles that module
+  and every module that uses it, and still links the application (about 11 s).
+  Reducing that is work on the Blaise linker.
+* FPC, for the reason given in <<fpc>>.
+* The `check` goal, whose product is the compiler's report.
+* Running tests.  `test` always runs the test program; only its compilation may
+  be skipped.
+
+== What a Build Depends On
+
+A module is up to date when everything that influenced its last successful
+compilation is unchanged and its outputs are still in place.  The influences
+are:
+
+[cols="2,2,3", options="header"]
+|===
+| Input | Known to | Note
+
+| Source files of the module
+| PasBuild
+| Includes files added or removed.
+
+| `project.xml`, profiles, defines, options
+| PasBuild
+| All reach the compiler through its command line.
+
+| Compiled units and sources of other modules and of installed packages
+| Compiler
+| PasBuild knows the directories, not the files used.
+
+| Embedded files
+| Compiler
+| `hx.ui.icondata` embeds `../resources/icons/*.hvif`, outside the source
+  directory.  The names are only known after lexing, under the active defines.
+
+| Standard library and RTL sources
+| Compiler
+| Found through `blaise.cfg` or beside the compiler.  Not on PasBuild's command
+  line.
+
+| `blaise.cfg`, `~/.blaise.cfg`
+| Compiler
+| Adds unit paths.
+
+| The compiler binary
+| Both
+| Any rebuild of it must cause a full build.
+
+| Environment (`BLAISE_BACKEND`, `BLAISE_RTL_SRC`, `LIBRARY_PATH`, `SDKROOT` and
+  others)
+| Compiler
+| The set differs per platform.
+
+| C libraries found at link time
+| Compiler
+| Applications and test programs only.
+|===
+
+PasBuild can list only the first two.  A decision based on those alone would
+skip a module after a change to an icon or to the standard library.
+
+== Design
+
+=== Decision: the Compiler Reports What It Read
+
+Blaise gains an option that writes the inputs and outputs of a compilation to a
+file.  PasBuild stores them after a successful compilation and compares them
+before the next.
+
+Alternatives rejected:
+
+* _PasBuild scans the source directories._  Misses embedded files, the standard
+  library, configuration files and libraries, as shown above.
+* _Rebuild when a dependency module was rebuilt; otherwise compare timestamps
+  (make)._  Same omissions.  Timestamps alone also fail when a file is replaced
+  by an older one, for example by a Git checkout that preserves times or by a
+  restored backup.
+* _The compiler decides, and skips its own link._  Useful in addition, but the
+  compiler must still start, hash its own binary, and load and validate every
+  unit.  `hexagram-ui` takes 3.5 s with nothing to compile or link.
+
+Rationale: the compiler is the only component that knows the answer.  C
+compilers have the same arrangement (`-MD`), and the information is already
+gathered: to validate a cached unit, Blaise hashes its source and embedded
+files.
+
+=== Blaise: `--emit-deps <file>`
+
+The file holds one entry per line, tab-separated, like `--emit-xref` and
+`--emit-tokens`:
+
+[source,text]
+----
+in      <hash>  <absolute path>
+absent  -       <absolute path>
+dir     <hash>  <absolute path>
+env     <hash>  <name>
+out     -       <absolute path>
+----
+
+`in`::
+A file whose content was read: sources, embedded files, unit objects,
+configuration files, RTL sources, libraries, and the compiler binary.  `<hash>`
+  is of the bytes the compiler read.  A file that was read twice with different
+  content has the hash `changed`, which matches nothing.
+
+`absent`::
+A file that was looked for and not found, such as `blaise.cfg` beside the
+compiler or a library in an earlier directory of the library path.  It would be
+used if it appeared.
+
+`dir`::
+A directory searched for units.  `<hash>` covers the names in it that end in
+`.pas` or `.o`, in any case: the sum, modulo 2^64^, of the hashes of the names.
+It is `-` when the directory does not exist.  This catches a new unit that would
+now be found before the one used, which no `in` entry can show.  Other names do
+not count, or the files that a test run leaves in `target` would make the module
+out of date.
+
+`env`::
+An environment variable consulted.  `<hash>` is of its value, or `-` when unset, so that values are not written to disk.
+
+`out`::
+A file written.  It has no hash: size and modification time show whether it is
+still the file that was written.  A unit object reused from the unit cache is an
+`in` entry.  A file both read and written, such as an outdated object that was
+replaced, is an `out` entry only.
+
+Rules:
+
+* The hash is FNV-1a 64, already used for the unit cache.  It protects against
+  accidents, not against deliberate collisions.
+* The file is written only when the compilation succeeds.  One from an earlier
+  compilation is deleted at the start.
+* With an external assembler or linker no file is written, because those tools
+  read files that Blaise does not see.  The module is then compiled every time.
+* Objects that were passed over because they could not be used are listed as
+  `in`.
+* The option works with `--no-link` and in a unit compilation.  With
+  `--no-incremental` the entries are the same, without unit objects.
+
+=== PasBuild: the Stamp
+
+After a successful compilation PasBuild writes
+`target/pasbuild-status/<goal>/build.stamp`, with:
+
+* a format number and the PasBuild version;
+* the complete compiler command line;
+* the names of the module's source files, as already collected for
+  `inputUnits.lst`;
+* every entry reported by the compiler, extended for files with size and
+  modification time.
+
+The stamp is deleted before the compiler starts and written to a temporary file
+that is then renamed.  An interrupted or failed build therefore leaves no stamp.
+`clean` removes it with the rest of `target`.
+
+=== The Decision
+
+A module is up to date when all of these hold.  The first that fails ends the
+check and is the reason reported.
+
+. The build does not use `--force` or `--no-incremental`.
+. A stamp exists, with the current format number and PasBuild version.
+. The command line is identical.
+. The module's source file names are identical.
+. Every environment entry has the recorded hash.
+. Every directory entry has the recorded hash.
+. No `absent` file exists.
+. Every `out` file has the recorded size and modification time.
+. Every `in` file exists and is unchanged.
+
+An `in` file is unchanged when its size and modification time are as recorded.  When
+the time differs but the size does not, its content is hashed; if the hash
+matches, the file is unchanged and the stamp receives the new time.
+
+Rationale: comparing size and time first keeps the check fast.  For
+`hexagram-app` the search directories hold 527 files and 40 MB; listing them and
+reading their attributes took under 3 ms.  Falling back to the hash avoids a
+build after a file was rewritten with the same content, which happens when
+switching Git branches back and forth.
+
+=== Edits During or Just Before a Build
+
+A file saved while the compiler runs must not be recorded as built.  The hash in
+an `in` entry is of the bytes the compiler read, so the later content does not
+match it.
+
+The recorded modification time needs the same care, because a file system may
+store times to the nearest second or two.  When the stamp is written, each input
+modified less than two seconds before the compiler started, or since, is hashed
+again.  If any differs from the reported hash, no stamp is written.
+
+=== Effect Across Modules
+
+No rule about modules is needed.  The unit objects of `hexagram-core` are `in`
+entries of the modules that use it.  When core is compiled and an object
+changes, those modules are out of date; when its objects come out identical,
+they are not.
+
+This relies on reproducible output.  Verified for this proposal: two clean
+builds of `hexagram-core` produced identical objects, and two of `hexagram-app`
+identical executables, on macOS.  Linux, FreeBSD and Windows remain to be
+verified.
+
+In a parallel build each child process handles its own module's stamp, after the
+modules it depends on have finished.
+
+=== Resources and Build Dates
+
+`process-resources` runs before the decision, as now, but writes a target file
+only when its content differs.  Today it rewrites every file each time.
+
+A filtered resource can contain `${build.date}`, `${build.time}` or
+`${build.timestamp}`.  If such a file is embedded or included, then:
+
+* with `${build.date}`, the module is compiled once a day (PasBuild itself does
+  this);
+* with `${build.time}` or `${build.timestamp}`, it is compiled on every build.
+
+Alternative rejected: ignoring these values in the comparison.  The program would
+then report a build time that is not that of the build.
+
+The generated `bootstrap_program.pas` is treated in the same way: written only
+when it differs.
+
+=== User Interface
+
+An up-to-date module reports one line and counts as a success:
+
+[source,text]
+----
+[INFO] Up to date, nothing to compile
+----
+
+Its `compiler.log` from the last compilation is kept, including any warnings.
+
+With `--verbose`, a module that is compiled reports the reason:
+
+[source,text]
+----
+[INFO] Compiling: src/main/pascal/hx.core.keymap.pas has changed
+[INFO] Compiling: the compiler has changed
+[INFO] Compiling: no record of an earlier build
+----
+
+`--force` compiles every selected module.  The compiler's unit cache still
+applies; `clean` remains the way to start from nothing.
+
+=== Older Compilers
+
+PasBuild passes `--emit-deps` only to a compiler whose `--help` lists it, as for
+`--no-link`.  Without it no stamp is written and every module is compiled, as
+today.
+
+[[fpc]]
+=== FPC
+
+FPC has no equivalent report, and its unit directories come from `fpc.cfg`.
+PasBuild would have to infer the inputs, which is the approach rejected above.
+FPC projects continue to be compiled every time.
+
+== Risks
+
+[cols="2,3", options="header"]
+|===
+| Risk | Mitigation
+
+| Blaise reads a file without reporting it, and a change to it is missed.
+| All reads go through one recording function.  The verification mode below
+  exposes omissions.
+
+| A file changes while keeping its size and modification time.
+| Not detected.  Accepted, as in Git and make; `--force` remedies it.
+
+| The compiler is replaced by one with the same size and time.
+| As above.  The compiler's hash is also recorded.
+
+| Output is not reproducible on some platform.
+| Modules that use it are compiled more often than needed.  The result is still
+  correct.
+|===
+
+=== Verification Mode
+
+`--verify-up-to-date` performs the check, compiles every module regardless, and
+fails if a module judged up to date produced different output.  It is intended
+for PasBuild's own tests and for continuous integration of the Blaise projects.
+
+[[plan]]
+== Implementation Plan
+
+Each phase is test-driven and can be released on its own.
+
+[cols="1,3,3", options="header"]
+|===
+| Phase | Work | Verified by
+
+| 1. Blaise
+| `--emit-deps`, with the recording function in the unit loader, embedding,
+  configuration, RTL and linker code.
+| Tests per kind of entry: a source, an embedded file, a cached unit without
+  source, a configuration file, a library; no file after a failed compilation.
+
+| 2. PasBuild: writes
+| `process-resources` and the bootstrap generator write only on a difference.
+| Modification time is kept for unchanged content and content is updated
+  otherwise.
+
+| 3. PasBuild: decision
+| New unit `PasBuild.UpToDate`: read, write and compare stamps.  Independent of
+  commands and the compiler.
+| One test per rule in the decision, and for an edit during the build.
+
+| 4. PasBuild: use
+| `compile` and `test-compile`, `--force`, reasons in verbose output, help, bash
+  completion, guide.
+| A two-module project: nothing changed; a change in each kind of input; a
+  deleted output; a failed build followed by a build; `-T 4`.
+
+| 5. Verification
+| `--verify-up-to-date`; run on PasBuild, BlaiseUI and Hexagram on macOS, Linux
+  and Windows.
+| No differences.  A no-change build of Hexagram in under 0.5 s.
+|===
+
+The cost to the compiler was measured with phase 1 on Hexagram, with nothing to
+compile: 0.2 s of 3.3 s for `hexagram-ui` (708 files, 53 MB) and within the
+variation between runs for `hexagram-app` (933 files, 74 MB).
+
+== Decisions
+
+. *Build dates.*  A module is compiled when an embedded or included date or time
+  changes, as described.
+. *Name of the option.*  `--force`.
+. *FPC.*  Unchanged: compiled every time.
+. *Default.*  On, once phase 5 has passed on all three platforms; until then
+  behind an option in snapshot builds.
