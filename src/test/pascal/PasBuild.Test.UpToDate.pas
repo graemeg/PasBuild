@@ -96,8 +96,6 @@ type
     procedure TestCompile_ProjectCopied;
     procedure TestCompile_AfterAFailedBuild;
     procedure TestForce;
-    procedure TestWithoutTheOption_AlwaysCompiles;
-    procedure TestBuildWithoutTheOption_ForgetsTheRecord;
     procedure TestTestCompile_HasItsOwnRecord;
     procedure TestVerify_CompilesAndAccepts;
     procedure TestVerify_FailsWhenTheResultDiffers;
@@ -520,7 +518,6 @@ begin
     ''');
   SetPermissions(Script, 493);   { 755 octal }
   TUtils.SetCompilerBackend(TStandInBackend.Create(Script));
-  TBuildStamp.SkipUpToDate := True;
   TBuildStamp.Force := False;
   FConfig := TProjectConfig.Create();
   FConfig.Name := 'demo';
@@ -531,7 +528,6 @@ end;
 
 procedure TTestSkipUpToDate.TearDown;
 begin
-  TBuildStamp.SkipUpToDate := False;
   TBuildStamp.Force := False;
   TBuildStamp.Verify := False;
   TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
@@ -619,24 +615,6 @@ begin
   TBuildStamp.Force := False;
   Compile();
   AssertEquals('and recorded', 2, Runs());
-end;
-
-procedure TTestSkipUpToDate.TestWithoutTheOption_AlwaysCompiles;
-begin
-  TBuildStamp.SkipUpToDate := False;
-  Compile();
-  Compile();
-  AssertEquals(2, Runs());
-end;
-
-procedure TTestSkipUpToDate.TestBuildWithoutTheOption_ForgetsTheRecord;
-begin
-  Compile();
-  TBuildStamp.SkipUpToDate := False;
-  Compile();
-  TBuildStamp.SkipUpToDate := True;
-  Compile();
-  AssertEquals(3, Runs());
 end;
 
 procedure TTestSkipUpToDate.TestTestCompile_HasItsOwnRecord;

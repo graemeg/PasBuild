@@ -34,7 +34,6 @@ type
     SelectedModule: string;  // Module name for multi-module builds (empty = all modules)
     ForceAllModules: Boolean;  // True when --all is passed; overrides activeByDefault=false
     CompilerExecutable: string;  // Custom Pascal compiler path (empty = default 'fpc')
-    SkipUpToDate: Boolean;  // Do not compile modules that are up to date
     VerifyUpToDate: Boolean;  // Compile modules that are up to date and compare the result
     Force: Boolean;  // Compile modules that are up to date too
     NoIncremental: Boolean;  // Disable incremental compilation (Blaise: --no-incremental; FPC: ignored)
@@ -191,7 +190,6 @@ begin
   Result.SelectedModule := '';  // Default: all modules
   Result.ForceAllModules := False;  // Default: respect activeByDefault
   Result.CompilerExecutable := '';  // Default: use 'fpc' from PATH
-  Result.SkipUpToDate := False;
   Result.VerifyUpToDate := False;
   Result.Force := False;
   Result.NoIncremental := False;  // Default: let the compiler use its own default
@@ -387,7 +385,7 @@ begin
     else if (Name = '-v') or (Name = '--verbose') or (Name = '--all') or
       (Name = '--no-incremental') or (Name = '--offline') or
       (Name = '--force-fetch') or (Name = '--dry-run') or
-      (Name = '--skip-up-to-date') or (Name = '--force') or
+      (Name = '--force') or
       (Name = '--verify-up-to-date') or
       (Name = '--reactor-child') then
     begin
@@ -401,9 +399,10 @@ begin
       else if Name = '--all' then
         Result.ForceAllModules := True  // overrides activeByDefault=false
       else if Name = '--no-incremental' then
-        Result.NoIncremental := True  // compiler-specific; ignored by FPC
-      else if Name = '--skip-up-to-date' then
-        Result.SkipUpToDate := True
+      begin
+        Result.NoIncremental := True;  // compiler-specific; ignored by FPC
+        Result.Force := True  // nothing of an earlier build is to be used
+      end
       else if Name = '--verify-up-to-date' then
         Result.VerifyUpToDate := True
       else if Name = '--force' then
@@ -471,8 +470,7 @@ begin
   WriteLn('  -m <module>, --module        Build specific module in multi-module project');
   WriteLn('  --all                        Build all modules, including those with activeByDefault=false');
   WriteLn('  -T <N|xC>, --threads         Build N modules at once, or x per CPU core (0.5C); overrides <threads>');
-  WriteLn('  --skip-up-to-date            Do not compile modules in which nothing changed (Blaise only; experimental)');
-  WriteLn('  --force                      With --skip-up-to-date, compile every module');
+  WriteLn('  --force                      Compile modules in which nothing changed too');
   WriteLn('  --verify-up-to-date          Compile every module, and fail if one that was up to date comes out different');
   WriteLn('  --no-incremental             Disable incremental compilation (Blaise only; ignored by FPC)');
   WriteLn('  -f <file>, --file <file>     Use alternate project file (default: project.xml)');

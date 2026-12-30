@@ -81,8 +81,7 @@ begin
   if AStatusDir = '' then
     Exit;
   Result := TBuildStamp.Create(AStatusDir);
-  if (not TBuildStamp.SkipUpToDate) or
-     (TUtils.GetCompilerBackend().InputListFlag(Result.ListFile) = '') then
+  if TUtils.GetCompilerBackend().InputListFlag(Result.ListFile) = '' then
   begin
     Result.Forget();
     Exit(nil);

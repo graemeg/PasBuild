@@ -26,7 +26,6 @@ uses
 type
   TBuildStamp = class
   private
-    static var GSkipUpToDate: Boolean;
     static var GForce: Boolean;
     static var GVerify: Boolean;
   private   { ends the static section }
@@ -68,8 +67,6 @@ type
     function Unexpected(): string;
     { Where the compiler has to write its list. }
     property ListFile: string read FListFile;
-    { --skip-up-to-date: compile only what is not up to date. }
-    static property SkipUpToDate: Boolean read GSkipUpToDate write GSkipUpToDate;
     { --force: compile everything, and record it. }
     static property Force: Boolean read GForce write GForce;
     { --verify-up-to-date: compile what is up to date, and fail when that

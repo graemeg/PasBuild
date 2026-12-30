@@ -2459,8 +2459,7 @@ pasbuild publish                  # Submit library manifests to a package regist
 -T <N|xC>, --threads <N|xC>       # Build N modules at once, or x per CPU core (0.5C); overrides <threads>
 -f <file>, --file <file>          # Use alternate project file (default: project.xml)
 --compiler <path>                 # Use custom Pascal compiler (or set PASBUILD_COMPILER env var)
---skip-up-to-date                 # Do not compile modules in which nothing changed (Blaise only; experimental)
---force                           # With --skip-up-to-date, compile every module
+--force                           # Compile modules in which nothing changed too
 --verify-up-to-date               # Compile every module, and fail if one that was up to date comes out different
 --no-incremental                  # Disable incremental compilation (Blaise only)
 --offline                         # Disable remote dependency fetching
@@ -2474,6 +2473,23 @@ pasbuild publish                  # Submit library manifests to a package regist
 -h, --help                        # Show help message
 --version                         # Show version information
 ----
+
+=== Modules That Are Up to Date
+
+With Blaise 0.18.0 or later, `compile` and `test-compile` leave out a module in
+which nothing changed since its last successful compilation:
+
+[source,text]
+----
+[INFO] Up to date, nothing to compile
+----
+
+A module is compiled again when a source, embedded file, unit of another module,
+the compiler, the command line or an output has changed.  With `--verbose`,
+PasBuild names the reason.  The `test` goal still runs the tests every time.
+
+Use `--force` to compile everything.  `--no-incremental` does so as well.
+Projects built with FPC or an earlier Blaise are compiled every time.
 
 A long option that takes a value also accepts it after `=`:
 `--profile=release` is the same as `--profile release`, and

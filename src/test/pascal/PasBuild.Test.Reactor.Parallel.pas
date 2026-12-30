@@ -365,11 +365,12 @@ var
   Args: TCommandLineArgs;
 begin
   Args := Parse('compile');
-  AssertFalse('off by default', Args.SkipUpToDate or Args.Force);
-  Args := Parse('compile --skip-up-to-date --force');
+  AssertFalse('off by default', Args.VerifyUpToDate or Args.Force);
+  Args := Parse('compile --force');
   AssertEquals('', Args.ErrorMessage);
-  AssertTrue(Args.SkipUpToDate and Args.Force);
+  AssertTrue(Args.Force);
   AssertFalse(Args.VerifyUpToDate);
+  AssertTrue('--no-incremental compiles everything', Parse('compile --no-incremental').Force);
   AssertTrue(Parse('compile --verify-up-to-date').VerifyUpToDate);
 end;
 

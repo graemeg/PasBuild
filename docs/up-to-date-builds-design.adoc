@@ -325,7 +325,7 @@ With `--verbose`, a module that is compiled reports the reason:
 ----
 
 `--force` compiles every selected module.  The compiler's unit cache still
-applies; `clean` remains the way to start from nothing.
+applies; `--no-incremental`, which implies `--force`, disables that too.
 
 === Older Compilers
 
@@ -372,7 +372,7 @@ used the same unit cache state.  It is preceded by a build with `--force`:
 
 [source,shell]
 ----
-pasbuild test-compile --skip-up-to-date --force
+pasbuild test-compile --force
 pasbuild test-compile --verify-up-to-date
 ----
 
@@ -430,5 +430,6 @@ variation between runs for `hexagram-app` (933 files, 74 MB).
   changes, as described.
 . *Name of the option.*  `--force`.
 . *FPC.*  Unchanged: compiled every time.
-. *Default.*  On, once phase 5 has passed on all three platforms; until then
-  behind the option `--skip-up-to-date` in snapshot builds.
+. *Default.*  On, since phase 5 passed on macOS, Linux and Windows.  There is no
+  option to turn it off other than `--force` for a single build;
+  `--no-incremental` implies `--force`.
