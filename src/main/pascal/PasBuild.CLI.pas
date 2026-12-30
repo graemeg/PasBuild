@@ -23,7 +23,7 @@ const
 
 type
   { Valid build goals }
-  TBuildGoal = (bgUnknown, bgClean, bgProcessResources, bgCompile, bgProcessTestResources, bgTestCompile, bgTest, bgPackage, bgSourcePackage, bgInstall, bgDependencyTree, bgResolve, bgInit, bgPublish);
+  TBuildGoal = (bgUnknown, bgClean, bgProcessResources, bgCheck, bgCompile, bgProcessTestResources, bgTestCompile, bgTest, bgPackage, bgSourcePackage, bgInstall, bgDependencyTree, bgResolve, bgInit, bgPublish);
 
   { Parsed command-line arguments }
   TCommandLineArgs = record
@@ -79,6 +79,7 @@ const
     'unknown',
     'clean',
     'process-resources',
+    'check',
     'compile',
     'process-test-resources',
     'test-compile',
@@ -422,6 +423,7 @@ begin
   WriteLn('Goals:');
   WriteLn('  clean                   Delete all build artifacts');
   WriteLn('  process-resources       Copy resources to target directory');
+  WriteLn('  check                   Report errors and warnings without building (Blaise only; runs: process-resources -> check)');
   WriteLn('  compile                 Build the executable (runs: process-resources -> compile)');
   WriteLn('  process-test-resources  Copy test resources to target directory');
   WriteLn('  test-compile            Compile tests (runs: compile -> process-test-resources -> test-compile)');
@@ -475,6 +477,7 @@ begin
   WriteLn('--profile=release is the same as --profile release.');
   WriteLn();
   WriteLn('Examples:');
+  WriteLn('  pasbuild check                        # Find errors without building');
   WriteLn('  pasbuild compile                      # Build with default settings');
   WriteLn('  pasbuild compile -p debug             # Build with debug profile');
   WriteLn('  pasbuild compile -p release           # Build with release profile');

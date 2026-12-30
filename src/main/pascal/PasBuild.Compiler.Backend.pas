@@ -54,6 +54,10 @@ type
       unit into the compile.  '' when the backend has no such flag. }
     function SkipLinkFlag: string; virtual;
 
+    { Flag that analyses the sources and reports problems without generating
+      code (the check goal).  '' when the compiler has no such mode. }
+    function CheckFlag: string; virtual;
+
     { Display name reported in version output and log messages. }
     function Name: string; virtual; abstract;
 
@@ -141,6 +145,11 @@ end;
 function TCompilerBackend.CompilesDependenciesFromSource: Boolean;
 begin
   Result := False;
+end;
+
+function TCompilerBackend.CheckFlag: string;
+begin
+  Result := '';
 end;
 
 function TCompilerBackend.SkipLinkFlag: string;

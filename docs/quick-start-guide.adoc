@@ -1515,6 +1515,31 @@ pasbuild compile -p release   # With release profile
 * `-d<define>` - Global and profile defines
 * Profile compiler options override defaults
 
+=== check
+
+Reports the compiler's errors and warnings without building.  It checks what
+`compile` compiles, with the same defines, profiles and unit paths, but
+generates no code, so it is much quicker.
+
+[source,shell]
+----
+pasbuild check                # All modules
+pasbuild check -m mylib       # One module and the modules it depends on
+pasbuild check -p debug       # With the debug profile's defines
+----
+
+**What it does:**
+
+. Runs `process-resources`, as sources may include filtered resources
+. Parses and analyses each module, stopping at the first module with an error
+. Writes no compiled units and no executable; earlier build output stays as it is
+
+Modules need not have been built first.  Test sources are not checked; use
+`test-compile` for those.
+
+**Note:** This goal needs the Blaise compiler (`blaise --check`).  With FPC, which
+has no such mode, it stops with an error.
+
 === process-test-resources
 
 Copies test resource files from `src/test/resources` to `target/`.
@@ -2408,6 +2433,7 @@ first registry found is used.
 ----
 pasbuild clean                    # Remove build artifacts
 pasbuild process-resources        # Copy resources to target
+pasbuild check                    # Find errors without building (Blaise only)
 pasbuild compile                  # Compile project (runs: process-resources → compile)
 pasbuild compile -p <profile>     # Compile with profile
 pasbuild process-test-resources   # Copy test resources to target

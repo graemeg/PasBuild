@@ -367,6 +367,9 @@ begin
           'clean':
             ModuleCommand := TCleanCommand.Create(ModuleConfig, FProfileIds);
 
+          'check':
+            ModuleCommand := TCheckCommand.Create(ModuleConfig, FProfileIds);
+
           'compile':
             ModuleCommand := TCompileCommand.Create(ModuleConfig, FProfileIds);
 

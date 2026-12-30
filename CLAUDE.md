@@ -112,7 +112,7 @@ pasbuild/
 | `PasBuild.Repository.pas` | Local artifact repository support |
 | `PasBuild.Utils.pas` | `TUtils` — logging (`LogInfo`/`LogError`), processes, zip, dates, console input |
 | `PasBuild.Command.Clean.pas` | `TCleanCommand` |
-| `PasBuild.Command.Compile.pas` | `TCompileCommand`, `TTestCompileCommand` |
+| `PasBuild.Command.Compile.pas` | `TCompileCommand`, `TCheckCommand` (`check`: analysis only, Blaise), `TTestCompileCommand` |
 | `PasBuild.Command.Test.pas` | `TTestCommand` |
 | `PasBuild.Command.Package.pas` | `TPackageCommand` (ZIP archive) |
 | `PasBuild.Command.Install.pas` | `TInstallCommand` (install to local repo) |

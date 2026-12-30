@@ -402,6 +402,9 @@ begin
             bgClean:
               Command := TReactorCommand.Create(Config, Args.ProfileIds, Registry, 'clean', Args.SelectedModule);
 
+            bgCheck:
+              Command := TReactorCommand.Create(Config, Args.ProfileIds, Registry, 'check', Args.SelectedModule);
+
             bgCompile:
               Command := TReactorCommand.Create(Config, Args.ProfileIds, Registry, 'compile', Args.SelectedModule);
 
@@ -508,6 +511,9 @@ begin
 
           bgProcessResources:
             Command := TProcessResourcesCommand.Create(Config, Config.ResourcesConfig, Config.BuildConfig.OutputDirectory);
+
+          bgCheck:
+            Command := TCheckCommand.Create(Config, Args.ProfileIds);
 
           bgCompile:
             Command := TCompileCommand.Create(Config, Args.ProfileIds);

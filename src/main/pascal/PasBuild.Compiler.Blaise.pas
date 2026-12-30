@@ -36,6 +36,7 @@ type
     function DefineFlag(const ADefine: string): string; override;
     function ExtraOptionFlag(const AOption: string): string; override;
     function IncrementalFlag: string; override;
+    function CheckFlag: string; override;
     function CompilesDependenciesFromSource: Boolean; override;
   end;
 
@@ -169,6 +170,11 @@ begin
     Result := AOption
   else
     Result := '';
+end;
+
+function TBlaiseBackend.CheckFlag: string;
+begin
+  Result := '--check';
 end;
 
 function TBlaiseBackend.IncrementalFlag: string;

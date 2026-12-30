@@ -25,6 +25,7 @@
 _pasbuild_builtin_goals=(
     clean
     process-resources
+    check
     compile
     process-test-resources
     test-compile

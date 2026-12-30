@@ -257,6 +257,11 @@ begin
       bgProcessResources:
         Dep := TProcessResourcesCommand.Create(Config, Config.ResourcesConfig,
           Config.BuildConfig.OutputDirectory);
+      bgCheck:
+        if FRegistry <> nil then
+          Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'check', FSelectedModule)
+        else
+          Dep := TCheckCommand.Create(Config, ProfileIds);
       bgCompile:
         if FRegistry <> nil then
           Dep := TReactorCommand.Create(Config, ProfileIds, FRegistry, 'compile', FSelectedModule)

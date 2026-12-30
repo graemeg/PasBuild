@@ -31,6 +31,7 @@ port to Blaise] records how it moved.)
 **Core Functionality:**
 
 * ✅ **pasbuild clean** - Removes build artifacts
+* ✅ **pasbuild check** - Finds errors without building (Blaise)
 * ✅ **pasbuild compile [-p profile]** - Compiles with FPC or Blaise
 * ✅ **pasbuild test-compile** - Compiles tests (compile → test-compile)
 * ✅ **pasbuild test** - Runs tests (compile → test-compile → test)

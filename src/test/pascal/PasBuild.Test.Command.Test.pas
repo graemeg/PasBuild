@@ -33,6 +33,28 @@ type
     function ExposedBuildCommand(const ASourcePath: string): string;
   end;
 
+  TCheckCommandTestable = class(TCheckCommand)
+  public
+    function ExposedBuildCommand(const ASourcePath: string): string;
+  end;
+
+  { check: what compile compiles, analysed only -- nothing is written }
+  TTestCheckCommand = class(TTestCase)
+  private
+    FConfig: TProjectConfig;
+    FProfileIds: TStringList;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure TestChecksWithoutOutput;
+    procedure TestNoIncrementalChangesNothing;
+    procedure TestKeepsDefinesAndUnitPaths;
+    procedure TestNameAndDependencies;
+    procedure TestCompilerWithoutACheckModeIsAnError;
+    procedure TestWarningsAreFoundInTheOutput;
+  end;
+
   { Verify that BuildCompilerCommand handles out-of-tree ../ unit paths correctly }
   TTestCompileCommandUnitPaths = class(TTestCase)
   private
@@ -213,6 +235,92 @@ end;
 function TCompileCommandTestable.ExposedBuildCommand(const ASourcePath: string): string;
 begin
   Result := BuildCompilerCommand(ASourcePath);
+end;
+
+{ TTestCheckCommand }
+
+function TCheckCommandTestable.ExposedBuildCommand(const ASourcePath: string): string;
+begin
+  Result := BuildCompilerCommand(ASourcePath);
+end;
+
+procedure TTestCheckCommand.SetUp;
+begin
+  TUtils.SetCompilerBackend(TBlaiseBackend.Create('blaise'));
+  FConfig := TProjectConfig.Create();
+  FConfig.Name := 'demo';
+  FConfig.Version := '1.0.0';
+  FConfig.BuildConfig.ExecutableName := 'demo';
+  FProfileIds := TStringList.Create();
+end;
+
+procedure TTestCheckCommand.TearDown;
+begin
+  TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
+end;
+
+procedure TTestCheckCommand.TestChecksWithoutOutput;
+var
+  Cmd: string;
+begin
+  Cmd := TCheckCommandTestable.Create(FConfig, FProfileIds).ExposedBuildCommand('src/main/pascal/Main.pas');
+  AssertTrue(Cmd, Pos('blaise --source src/main/pascal/Main.pas', Cmd) = 0);
+  AssertTrue(Cmd, Pos(' --check', Cmd) >= 0);
+  AssertEquals('no executable', -1, Pos('--output', Cmd));
+  AssertEquals('no compiled units', -1, Pos('--unit-cache', Cmd));
+  Cmd := TCompileCommandTestable.Create(FConfig, FProfileIds).ExposedBuildCommand('src/main/pascal/Main.pas');
+  AssertEquals('compile compiles', -1, Pos('--check', Cmd));
+end;
+
+procedure TTestCheckCommand.TestNoIncrementalChangesNothing;
+var
+  Cmd: string;
+begin
+  TUtils.GetCompilerBackend().NoIncremental := True;
+  Cmd := TCheckCommandTestable.Create(FConfig, FProfileIds).ExposedBuildCommand('src/main/pascal/Main.pas');
+  AssertEquals(-1, Pos('--no-incremental', Cmd));
+end;
+
+procedure TTestCheckCommand.TestKeepsDefinesAndUnitPaths;
+var
+  Cmd: string;
+begin
+  FConfig.BuildConfig.Defines.Add('FEATURE');
+  Cmd := TCheckCommandTestable.Create(FConfig, FProfileIds).ExposedBuildCommand('target/bootstrap_program.pas');
+  AssertTrue(Cmd, Pos('--define FEATURE', Cmd) >= 0);
+  AssertTrue(Cmd, Pos('--unit-path src/main/pascal', Cmd) >= 0);
+end;
+
+{ Resources are processed first, as sources include filtered ones. }
+procedure TTestCheckCommand.TestNameAndDependencies;
+var
+  Cmd: TCheckCommandTestable;
+begin
+  Cmd := TCheckCommandTestable.Create(FConfig, FProfileIds);
+  AssertEquals('check', Cmd.Name);
+  AssertEquals(1, Cmd.GetDependencies().Count);
+  AssertEquals('process-resources', Cmd.GetDependencies()[0].Name);
+end;
+
+{ FPC cannot analyse without generating code: an error, not a full build. }
+procedure TTestCheckCommand.TestCompilerWithoutACheckModeIsAnError;
+begin
+  TUtils.SetCompilerBackend(TFPCBackend.Create('fpc'));
+  AssertEquals('', TUtils.GetCompilerBackend().CheckFlag());
+  AssertEquals(1, TCheckCommandTestable.Create(FConfig, FProfileIds).Execute());
+end;
+
+procedure TTestCheckCommand.TestWarningsAreFoundInTheOutput;
+var
+  L: TStringList;
+begin
+  L := TCheckCommand.WarningsIn('# Build command:' + #10 + 'blaise --check' + #10 +
+    'warning: unreadable iface in x.o' + #10 +
+    'Warning: a at line 1 col 2 in u' + #10 + 'Warning: b at line 3 col 4 in u' + #10 +
+    'Warning: a at line 1 col 2 in u' + #10);
+  AssertEquals(2, L.Count);
+  AssertEquals('Warning: a at line 1 col 2 in u', L[0]);
+  AssertEquals('Warning: b at line 3 col 4 in u', L[1]);
 end;
 
 { TTestCompileCommandLibraryLinking }
@@ -480,6 +588,7 @@ begin
 end;
 
 initialization
+  RegisterTest(TTestCheckCommand);
   RegisterTest(TTestCompileCommandUnitPaths);
   RegisterTest(TTestCompileCommandLibraryLinking);
   RegisterTest(TTestCompileCommandModulePaths);

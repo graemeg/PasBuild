@@ -25,6 +25,7 @@ type
   private
     function Parse(const AArgs: string): TCommandLineArgs;
   published
+    procedure TestCheckGoal;
     procedure TestSeparateValue;
     procedure TestInlineValue;
     procedure TestInlineValueForEveryValueOption;
@@ -56,6 +57,15 @@ begin
   for Item in SplitChar(AArgs, Ord(' ')) do
     List.Add(Item);
   Result := TArgumentParser.ParseArgumentList(List);
+end;
+
+procedure TTestArgumentParsing.TestCheckGoal;
+var
+  Args: TCommandLineArgs;
+begin
+  Args := Parse('check -m core');
+  AssertEquals('', Args.ErrorMessage);
+  AssertEquals(Ord(bgCheck), Ord(Args.Goal));
 end;
 
 procedure TTestArgumentParsing.TestSeparateValue;

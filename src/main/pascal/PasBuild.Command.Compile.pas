@@ -23,11 +23,26 @@ type
   { Compile command - builds the executable }
   TCompileCommand = class(TBuildCommand)
   protected
+    { True to analyse the sources only (the check goal). }
+    function CheckOnly(): Boolean; virtual;
     function GetName: string; override;
     function BuildCompilerCommand(const ASourcePath: string): string;
   public
     function Execute: Int; override;
     function GetDependencies: TBuildCommandList; override;
+  end;
+
+  { Check command - what compile compiles, parsed and analysed only: it
+    reports the compiler's errors and warnings and writes no compiled units
+    and no executable.  A module's dependencies need not be built. }
+  TCheckCommand = class(TCompileCommand)
+  protected
+    function CheckOnly(): Boolean; override;
+    function GetName: string; override;
+  public
+    { The compiler's warnings in AOutput, each once.  A check that succeeds
+      prints them: they are what it was run for, not noise around a build. }
+    static function WarningsIn(const AOutput: string): TStringList;
   end;
 
 implementation
@@ -47,6 +62,11 @@ end;
 function TCompileCommand.GetName: string;
 begin
   Result := 'compile';
+end;
+
+function TCompileCommand.CheckOnly(): Boolean;
+begin
+  Result := False;
 end;
 
 function TCompileCommand.BuildCompilerCommand(const ASourcePath: string): string;
@@ -69,15 +89,20 @@ begin
 
   Result := Backend.BaseCommand();
   AppendFlag(Result, Backend.SourceFlag(ASourcePath));
-  AppendFlag(Result, Backend.OutputFlags(OutputDir, ExeName));
-  AppendFlag(Result, Backend.UnitOutputDirFlag(
-    OutputDir + DirectorySeparator + 'units'));
-  AppendFlag(Result, Backend.IncrementalFlag());
+  if CheckOnly() then
+    AppendFlag(Result, Backend.CheckFlag())
+  else
+  begin
+    AppendFlag(Result, Backend.OutputFlags(OutputDir, ExeName));
+    AppendFlag(Result, Backend.UnitOutputDirFlag(
+      OutputDir + DirectorySeparator + 'units'));
+    AppendFlag(Result, Backend.IncrementalFlag());
 
-  // A library's bootstrap program only exists to compile every unit;
-  // linking it would require the system libraries those units import
-  if Config.BuildConfig.ProjectType = ptLibrary then
-    AppendFlag(Result, Backend.SkipLinkFlag());
+    // A library's bootstrap program only exists to compile every unit;
+    // linking it would require the system libraries those units import
+    if Config.BuildConfig.ProjectType = ptLibrary then
+      AppendFlag(Result, Backend.SkipLinkFlag());
+  end;
 
   // Collect all active defines (global + profile)
   ActiveDefines := TStringList.Create();
@@ -271,9 +296,13 @@ var
   Profile: TProfile;
   StatusDir, LogFile: string;
   SourceFiles, IncludeFiles: TStringList;
-  Unsupported: string;
+  Unsupported, Task, Warning: string;
 begin
   Result := 0;
+  if CheckOnly() then
+    Task := 'Check'
+  else
+    Task := 'Build';
 
   { A compiler that cannot be started is named, with the ways to provide
     it, before anything else is said about it }
@@ -296,7 +325,18 @@ begin
     Exit;
   end;
 
-  TUtils.LogInfo('Compiling project...');
+  if CheckOnly() and (TUtils.GetCompilerBackend().CheckFlag() = '') then
+  begin
+    TUtils.LogError('The ' + TUtils.GetCompilerBackend().Name() +
+      ' compiler cannot check a project without compiling it. Use: pasbuild compile');
+    Result := 1;
+    Exit;
+  end;
+
+  if CheckOnly() then
+    TUtils.LogInfo('Checking project...')
+  else
+    TUtils.LogInfo('Compiling project...');
 
   // Verify directory layout
   if not TUtils.VerifyDirectoryLayout('.', Config.BuildConfig.SourceDirectory) then
@@ -383,7 +423,7 @@ begin
 
   // Create status directory and collect source information
   try
-    StatusDir := TUtils.CreateStatusDirectory('compile');
+    StatusDir := TUtils.CreateStatusDirectory(Name);
 
     // Collect and write source files list
     SourceFiles := TUtils.CollectSourceFiles(TUtils.NormalizePath(Config.BuildConfig.SourceDirectory));
@@ -426,9 +466,9 @@ begin
     Result := TUtils.ExecuteProcess(Command, True);
     WriteLn();
     if Result = 0 then
-      TUtils.LogInfo('Build successful')
+      TUtils.LogInfo(Task + ' successful')
     else
-      TUtils.LogError('Build failed with exit code: ' + IntToStr(Result));
+      TUtils.LogError(Task + ' failed with exit code: ' + IntToStr(Result));
   end
   else
   begin
@@ -436,10 +476,13 @@ begin
     if StatusDir <> '' then
     begin
       Result := TUtils.ExecuteProcessWithLog(Command, LogFile, True);
+      if CheckOnly() and (Result = 0) then
+        for Warning in TCheckCommand.WarningsIn(ReadFile(LogFile)) do
+          TUtils.LogWarning(Warning);
       if Result = 0 then
-        TUtils.LogInfo('Build successful (see ' + LogFile + ' for details)')
+        TUtils.LogInfo(Task + ' successful (see ' + LogFile + ' for details)')
       else
-        TUtils.LogError('Build failed with exit code: ' + IntToStr(Result) + ' (see ' + LogFile + ' for details)');
+        TUtils.LogError(Task + ' failed with exit code: ' + IntToStr(Result) + ' (see ' + LogFile + ' for details)');
     end
     else
     begin
@@ -449,12 +492,39 @@ begin
       Result := TUtils.ExecuteProcess(Command, True);
       WriteLn();
       if Result = 0 then
-        TUtils.LogInfo('Build successful')
+        TUtils.LogInfo(Task + ' successful')
       else
-        TUtils.LogError('Build failed with exit code: ' + IntToStr(Result));
+        TUtils.LogError(Task + ' failed with exit code: ' + IntToStr(Result));
     end;
   end;
 end;
+
+{ TCheckCommand }
+
+function TCheckCommand.CheckOnly(): Boolean;
+begin
+  Result := True;
+end;
+
+static function TCheckCommand.WarningsIn(const AOutput: string): TStringList;
+var
+  Lines: TStringList;
+  Line: string;
+begin
+  Result := TStringList.Create();
+  Lines := TStringList.Create();
+  Lines.Text := AOutput;
+  for Line in Lines do
+    if (Pos('Warning: ', Line) = 0) and (Result.IndexOf(Trim(Line)) < 0) then
+      Result.Add(Trim(Line));
+end;
+
+function TCheckCommand.GetName: string;
+begin
+  Result := 'check';
+end;
+
+{ TCompileCommand }
 
 function TCompileCommand.GetDependencies: TBuildCommandList;
 begin
