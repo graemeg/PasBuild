@@ -31,6 +31,7 @@ uses
   PasBuild.Test.NestedAggregator,
   PasBuild.Test.Plugin,
   PasBuild.Test.Bootstrap,
+  PasBuild.Test.UpToDate,
   PasBuild.Test.ProcessResources,
   PasBuild.Test.SourceDateEpoch,
   PasBuild.Test.Command.SourcePackage,

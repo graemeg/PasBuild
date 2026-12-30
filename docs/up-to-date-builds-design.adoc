@@ -205,9 +205,10 @@ After a successful compilation PasBuild writes
 `target/pasbuild-status/<goal>/build.stamp`, with:
 
 * a format number and the PasBuild version;
-* the complete compiler command line;
-* the names of the module's source files, as already collected for
-  `inputUnits.lst`;
+* hashes of what PasBuild gave the compiler or knows about it: the project
+  directory, the compiler executable (its path as found on the `PATH`, size and
+  modification time), the command line, and the names of the module's source files,
+  as already collected for `inputUnits.lst`;
 * every entry reported by the compiler, extended for files with size and
   modification time.
 
@@ -222,6 +223,10 @@ check and is the reason reported.
 
 . The build does not use `--force` or `--no-incremental`.
 . A stamp exists, with the current format number and PasBuild version.
+. The project directory is the same.  The paths in a stamp are absolute, so a copy
+  of a project would otherwise be judged by the files of the original.
+. The compiler executable is the same.  The command line may name it without a
+  directory, and another one may now come first on the `PATH`.
 . The command line is identical.
 . The module's source file names are identical.
 . Every environment entry has the recorded hash.
@@ -250,6 +255,15 @@ The recorded modification time needs the same care, because a file system may
 store times to the nearest second or two.  When the stamp is written, each input
 modified less than two seconds before the compiler started, or since, is hashed
 again.  If any differs from the reported hash, no stamp is written.
+
+A file saved again just after the stamp was written could likewise keep its
+recorded time.  An input modified less than two seconds before the compiler
+finished is therefore recorded without a time.  The next check compares its
+content, and notes the time once it is old enough.
+
+All these times are compared with that of a file PasBuild has just written in the
+status directory, because the clock of a network file system can differ from the
+computer's.
 
 === Effect Across Modules
 
